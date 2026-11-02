@@ -160,6 +160,11 @@ class EfterskoleDay(BaseModel):
 
 class EfterskoleName(BaseModel):
     name: str
+    override: bool = False
+
+
+class WishOverride(BaseModel):
+    value: bool
 
 
 @app.post("/api/efterskoler/day")
@@ -174,7 +179,12 @@ def remove_efterskoler():
 
 @app.post("/api/rows/{row_id}/efterskole")
 def assign_efterskole(row_id: str, payload: EfterskoleName):
-    return run_action(actions.assign_efterskole, row_id, payload.name)
+    return run_action(actions.assign_efterskole, row_id, payload.name, payload.override)
+
+
+@app.post("/api/rows/{row_id}/wish-override")
+def wish_override(row_id: str, payload: WishOverride):
+    return run_action(actions.set_wish_override, row_id, payload.value)
 
 
 @app.delete("/api/rows/{row_id}/efterskole")

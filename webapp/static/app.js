@@ -460,28 +460,56 @@ function buildEfterskoleControl(row) {
     undo.title = "Gør pladsen tom igen, så en anden efterskole kan få den";
     undo.addEventListener("click", () => update(apiJSON(`/api/rows/${row.id}/efterskole`, "DELETE")));
     const antal = row.antal ? `${row.antal} pers. · ` : "";
-    note.append(document.createTextNode(`${antal}ønsker ${wishText(row.wish)} ·`), undo);
+    const wish = row.wishOverride ? `ønskede ${wishText(row.wish)} (tilsidesat) ·` : `ønsker ${wishText(row.wish)} ·`;
+    note.append(document.createTextNode(`${antal}${wish}`), undo);
+    if (row.wishOverride) {
+      const back = document.createElement("button");
+      back.type = "button";
+      back.className = "pin-release";
+      back.textContent = "brug ønsket igen";
+      back.title = "Vis igen en advarsel, hvis efterskolen ikke går på, når den ønsker";
+      back.addEventListener("click", () => setWishOverride(row.id, false));
+      note.append(document.createTextNode("·"), back);
+    }
     return note;
   }
   if (!row.placeholder || !STATE.efterskoler || !STATE.efterskoler.day) return null;
   const side = row.opvisningMin == null ? null : (row.opvisningMin >= 13 * 60 ? "efter" : "før");
-  const fits = freeSchools().filter((s) => !s.wish || s.wish === side);
+  const free = freeSchools();
+  const fits = free.filter((s) => !s.wish || s.wish === side);
+  const others = free.filter((s) => !fits.includes(s));
   const select = document.createElement("select");
   select.className = "form-select form-select-sm eft-select";
   select.setAttribute("aria-label", `Vælg efterskole til ${row.hold}`);
   const first = document.createElement("option");
   first.value = "";
-  first.textContent = fits.length ? "Vælg efterskole …" : `Ingen ledige efterskoler passer kl. ${row.opvisningTid || "—"}`;
+  first.textContent = fits.length ? "Vælg efterskole …" : `Ingen ledige efterskoler ønsker kl. ${row.opvisningTid || "—"}`;
   select.appendChild(first);
-  fits.forEach((s) => {
+  const option = (s) => {
     const o = document.createElement("option");
     o.value = s.name;
     o.textContent = `${s.name}${s.antal ? ` (${s.antal})` : ""}${s.wish ? "" : " · før/efter"}${s.comment ? " 💬" : ""}`;
-    select.appendChild(o);
-  });
-  select.disabled = !fits.length;
+    return o;
+  };
+  fits.forEach((s) => select.appendChild(option(s)));
+  // Kan programmet ikke gå op, kan en efterskole sættes på den "forkerte"
+  // side af kl. 13 alligevel — efter et ekstra ja.
+  if (others.length) {
+    const group = document.createElement("optgroup");
+    group.label = "Ønsker ikke denne tid (tilsidesæt ønsket)";
+    others.forEach((s) => group.appendChild(option(s)));
+    select.appendChild(group);
+  }
+  select.disabled = !free.length;
   select.addEventListener("change", () => {
-    if (select.value) update(apiJSON(`/api/rows/${row.id}/efterskole`, "POST", { name: select.value }));
+    const school = free.find((s) => s.name === select.value);
+    if (!school) return;
+    const override = !fits.includes(school);
+    if (override && !confirm(`${school.name} ønsker at gå på ${wishText(school.wish)}, men pladsen er kl. ${row.opvisningTid}.\n\nSæt den her alligevel?`)) {
+      select.value = "";
+      return;
+    }
+    update(apiJSON(`/api/rows/${row.id}/efterskole`, "POST", { name: school.name, override }));
   });
   return select;
 }
@@ -1551,7 +1579,17 @@ function renderTableBody(rows) {
     if (comment) tdHold.firstChild.after(comment);
     const eft = buildEfterskoleControl(row);
     if (eft) tdHold.appendChild(eft);
-    if (row.wishWarning) tdHold.appendChild(warningMessage(row.wishWarning));
+    if (row.wishWarning) {
+      const warn = warningMessage(row.wishWarning);
+      const accept = document.createElement("button");
+      accept.type = "button";
+      accept.className = "pin-release";
+      accept.textContent = "tilsidesæt ønsket";
+      accept.title = "Programmet kan ikke gå op ellers — fjern advarslen";
+      accept.addEventListener("click", () => setWishOverride(row.id, true));
+      warn.append(accept);
+      tdHold.appendChild(warn);
+    }
     if (row.problemMessage) {
       tdHold.appendChild(warningMessage(row.problemMessage));
     }
@@ -1615,6 +1653,10 @@ function warmupCell(row) {
 
 function patchRow(id, field, value) {
   return update(apiJSON(`/api/rows/${id}`, "PATCH", { field, value }));
+}
+
+function setWishOverride(id, value) {
+  return update(apiJSON(`/api/rows/${id}/wish-override`, "POST", { value }));
 }
 
 function swapWarmupTime(draggedId, targetId) {

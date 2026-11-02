@@ -139,6 +139,7 @@ def payload(plan: dict) -> dict:
         v["placeholder"] = _is_place(r)
         v["efterskole"] = bool(r.get("Placeholder"))      # en rigtig efterskole sat på en plads
         v["wish"] = r.get("Wish")
+        v["wishOverride"] = bool(r.get("WishOverride"))
         v["antal"] = r.get("AntalPersoner")
         v["wishWarning"] = _wish_warning(v)
     return {
@@ -170,7 +171,7 @@ def _is_place(row: dict) -> bool:
 
 def _wish_warning(view: dict) -> str:
     wish = view.get("wish")
-    if not wish or view["opvisningMin"] is None or _side_of(view["opvisningMin"]) == wish:
+    if not wish or view.get("wishOverride") or view["opvisningMin"] is None or _side_of(view["opvisningMin"]) == wish:
         return ""
     return f"Ønsker at gå på {wish} kl. 13 — går på {view['opvisningTid']}"
 
@@ -213,9 +214,10 @@ def remove_efterskole_list(plan: dict) -> None:
     plan.pop("efterskoler", None)
 
 
-def assign_efterskole(plan: dict, row_id: str, name: str) -> None:
+def assign_efterskole(plan: dict, row_id: str, name: str, override: bool = False) -> None:
     """Sætter en efterskole fra listen på en pladsholder ("EFTERSKOLE 3").
-    Pladsen skal ligge på den side af kl. 13, efterskolen har ønsket."""
+    Pladsen skal ligge på den side af kl. 13, efterskolen har ønsket — med
+    mindre override er sat, fordi programmet ikke kan gå op ellers."""
     row = _find_row(plan, row_id)
     if row is None:
         raise ActionError("Pladsen findes ikke længere", 404)
@@ -228,14 +230,27 @@ def assign_efterskole(plan: dict, row_id: str, name: str) -> None:
     if other is not None:
         raise ActionError(f"{name} er allerede sat på en plads ({other['OpvisningHal']})")
     view = _views(plan)[row_id]
-    if school["wish"] and _side_of(view["opvisningMin"]) != school["wish"]:
+    against = bool(school["wish"]) and _side_of(view["opvisningMin"]) != school["wish"]
+    if against and not override:
         raise ActionError(f"{name} ønsker at gå på {school['wish']} kl. 13 — pladsen er kl. {view['opvisningTid']}")
     if row.get("Placeholder"):
         unassign_efterskole(plan, row_id)
     row.update({
         "Placeholder": row["Hold"], "Hold": name, "Type": "hold", "HoldtypeRaw": "efterskole",
         "AntalPersoner": school["antal"] or 0, "Kommentar": school["comment"], "Wish": school["wish"],
+        "WishOverride": against,
     })
+
+
+def set_wish_override(plan: dict, row_id: str, value: bool) -> None:
+    """Tilsidesætter efterskolens ønske om før/efter kl. 13 (eller slår det til
+    igen). Bruges, når programmet ikke kan gå op ellers."""
+    row = _find_row(plan, row_id)
+    if row is None or not row.get("Placeholder"):
+        raise ActionError("Der er ingen efterskole på pladsen", 404)
+    if not row.get("Wish"):
+        raise ActionError(f"{row['Hold']} har intet ønske om før eller efter kl. 13")
+    row["WishOverride"] = bool(value)
 
 
 def unassign_efterskole(plan: dict, row_id: str) -> None:
@@ -243,7 +258,8 @@ def unassign_efterskole(plan: dict, row_id: str) -> None:
     row = _find_row(plan, row_id)
     if row is None or not row.get("Placeholder"):
         raise ActionError("Der er ingen efterskole på pladsen", 404)
-    row.update({"Hold": row.pop("Placeholder"), "AntalPersoner": 0, "Kommentar": None, "Wish": None})
+    row.update({"Hold": row.pop("Placeholder"), "AntalPersoner": 0, "Kommentar": None, "Wish": None,
+                "WishOverride": False})
 
 
 def export_xlsx(plan: dict) -> bytes:
@@ -798,7 +814,7 @@ def _program_move(plan: dict, views: dict, u: dict) -> Optional[dict]:
     hal = u["opvisningHal"]
     order = [r["id"] for r in sorted(_rows_in(plan, hal), key=lambda r: r["Order"])]
     ok_now = _ok_ids(views)
-    wishes = {r["id"]: r.get("Wish") for r in plan["raw_rows"]}
+    wishes = {r["id"]: (None if r.get("WishOverride") else r.get("Wish")) for r in plan["raw_rows"]}
     sides = {rid: (wishes[rid] == "efter") if wishes.get(rid) else _after_one(views[rid]["opvisningMin"])
              for rid in order}
     rest = [rid for rid in order if rid != u["id"]]
