@@ -21,6 +21,7 @@ ACTIONS = {
     "set_priority_hall", "create_show_hall", "rename_show_hall",
     "set_show_hall_start_time", "delete_show_hall",
     "set_efterskole_day", "remove_efterskole_list", "assign_efterskole", "unassign_efterskole",
+    "set_wish_override",
 }
 
 

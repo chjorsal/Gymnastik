@@ -139,6 +139,7 @@ def payload(plan: dict) -> dict:
         v["placeholder"] = _is_place(r)
         v["efterskole"] = bool(r.get("Placeholder"))      # en rigtig efterskole sat på en plads
         v["wish"] = r.get("Wish")
+        v["wishOverride"] = bool(r.get("WishOverride"))
         v["antal"] = r.get("AntalPersoner")
         v["wishWarning"] = _wish_warning(v)
     return {
@@ -170,7 +171,7 @@ def _is_place(row: dict) -> bool:
 
 def _wish_warning(view: dict) -> str:
     wish = view.get("wish")
-    if not wish or view["opvisningMin"] is None or _side_of(view["opvisningMin"]) == wish:
+    if not wish or view.get("wishOverride") or view["opvisningMin"] is None or _side_of(view["opvisningMin"]) == wish:
         return ""
     return f"Ønsker at gå på {wish} kl. 13 — går på {view['opvisningTid']}"
 
@@ -213,9 +214,10 @@ def remove_efterskole_list(plan: dict) -> None:
     plan.pop("efterskoler", None)
 
 
-def assign_efterskole(plan: dict, row_id: str, name: str) -> None:
+def assign_efterskole(plan: dict, row_id: str, name: str, override: bool = False) -> None:
     """Sætter en efterskole fra listen på en pladsholder ("EFTERSKOLE 3").
-    Pladsen skal ligge på den side af kl. 13, efterskolen har ønsket."""
+    Pladsen skal ligge på den side af kl. 13, efterskolen har ønsket — med
+    mindre override er sat, fordi programmet ikke kan gå op ellers."""
     row = _find_row(plan, row_id)
     if row is None:
         raise ActionError("Pladsen findes ikke længere", 404)
@@ -228,14 +230,27 @@ def assign_efterskole(plan: dict, row_id: str, name: str) -> None:
     if other is not None:
         raise ActionError(f"{name} er allerede sat på en plads ({other['OpvisningHal']})")
     view = _views(plan)[row_id]
-    if school["wish"] and _side_of(view["opvisningMin"]) != school["wish"]:
+    against = bool(school["wish"]) and _side_of(view["opvisningMin"]) != school["wish"]
+    if against and not override:
         raise ActionError(f"{name} ønsker at gå på {school['wish']} kl. 13 — pladsen er kl. {view['opvisningTid']}")
     if row.get("Placeholder"):
         unassign_efterskole(plan, row_id)
     row.update({
         "Placeholder": row["Hold"], "Hold": name, "Type": "hold", "HoldtypeRaw": "efterskole",
         "AntalPersoner": school["antal"] or 0, "Kommentar": school["comment"], "Wish": school["wish"],
+        "WishOverride": against,
     })
+
+
+def set_wish_override(plan: dict, row_id: str, value: bool) -> None:
+    """Tilsidesætter efterskolens ønske om før/efter kl. 13 (eller slår det til
+    igen). Bruges, når programmet ikke kan gå op ellers."""
+    row = _find_row(plan, row_id)
+    if row is None or not row.get("Placeholder"):
+        raise ActionError("Der er ingen efterskole på pladsen", 404)
+    if not row.get("Wish"):
+        raise ActionError(f"{row['Hold']} har intet ønske om før eller efter kl. 13")
+    row["WishOverride"] = bool(value)
 
 
 def unassign_efterskole(plan: dict, row_id: str) -> None:
@@ -243,7 +258,8 @@ def unassign_efterskole(plan: dict, row_id: str) -> None:
     row = _find_row(plan, row_id)
     if row is None or not row.get("Placeholder"):
         raise ActionError("Der er ingen efterskole på pladsen", 404)
-    row.update({"Hold": row.pop("Placeholder"), "AntalPersoner": 0, "Kommentar": None, "Wish": None})
+    row.update({"Hold": row.pop("Placeholder"), "AntalPersoner": 0, "Kommentar": None, "Wish": None,
+                "WishOverride": False})
 
 
 def export_xlsx(plan: dict) -> bytes:
@@ -555,10 +571,12 @@ def swap_warmup_time(plan: dict, dragged_id: str, target_id: str) -> None:
         )
 
 
-def place_warmup(plan: dict, row_id: str, hal: str, start: str) -> None:
+def place_warmup(plan: dict, row_id: str, hal: str, start: str, snap: bool = False) -> None:
     """Lægger et holds opvarmning fast i en bestemt hal og et bestemt
     tidspunkt (træk-og-slip på tidslinjen). Afvises, hvis holdet så ikke kan
-    nå sin opvisning, eller hvis det skubber et andet hold ud."""
+    nå sin opvisning, eller hvis det skubber et andet hold ud. snap (træk på
+    tidslinjen): rammer slippet lidt ved siden af et hul, bruges nærmeste
+    ledige minut. En skrevet tid bruges altid præcis."""
     row = _find_row(plan, row_id)
     if row is None:
         raise ActionError("Hold ikke fundet", 404)
@@ -572,17 +590,44 @@ def place_warmup(plan: dict, row_id: str, hal: str, start: str) -> None:
     if start_n is None:
         raise ActionError(f"'{start}' er ikke et gyldigt klokkeslæt — skriv fx 09:30")
 
-    ok_before = _ok_ids(_views(plan)) - {row_id}
+    views = _views(plan)
+    ok_before = _ok_ids(views) - {row_id}
     before = (row.get("OpvarmningHalOverride"), row.get("OpvarmningStartOverride"))
-    row["OpvarmningHalOverride"], row["OpvarmningStartOverride"] = hal, start_n
-    after = _views(plan)
-    if after[row_id]["status"] != "OK" or not ok_before <= _ok_ids(after):
-        row["OpvarmningHalOverride"], row["OpvarmningStartOverride"] = before
-        raise ActionError(
-            f"Der er ikke plads til '{row['Hold']}' i {hal} kl. {start_n} — tiden overlapper et andet "
-            f"hold, holdet når ikke sin opvisning, eller opvarmningen starter mere end "
-            f"{engine.MAX_START_BEFORE_MIN} min før holdet går på"
-        )
+    # Det præcise tidspunkt først, så de nærmeste ledige minutter i hallen —
+    # et slip et par minutter ved siden af et hul skal stadig lande i hullet.
+    for candidate in [start_n] + (_free_starts_near(views, row_id, hal, start_n) if snap else []):
+        row["OpvarmningHalOverride"], row["OpvarmningStartOverride"] = hal, candidate
+        after = _views(plan)
+        if after[row_id]["status"] == "OK" and ok_before <= _ok_ids(after):
+            return
+    row["OpvarmningHalOverride"], row["OpvarmningStartOverride"] = before
+    raise ActionError(
+        f"Der er ikke plads til '{row['Hold']}' i {hal} kl. {start_n} — tiden overlapper et andet "
+        f"hold, holdet når ikke sin opvisning, eller opvarmningen starter mere end "
+        f"{engine.MAX_START_BEFORE_MIN} min før holdet går på"
+    )
+
+
+PLACE_SNAP_MIN = 20     # et slip må højst rykkes så mange minutter for at ramme et hul
+PLACE_SNAP_TRIES = 6    # højst så mange tidspunkter prøves (hver koster en genberegning)
+
+
+def _free_starts_near(views: dict, row_id: str, hal: str, start: str) -> List[str]:
+    """Starttider tæt på start, hvor holdets opvarmning kan ligge i hal uden at
+    ramme de andre hold dér og stadig når opvisningen. Nærmeste først."""
+    v = views[row_id]
+    if v["opvisningMin"] is None:
+        return []
+    warm = _effective_minutes(v)
+    wanted = int(start[:2]) * 60 + int(start[3:])
+    lo = v["opvisningMin"] - engine.MAX_START_BEFORE_MIN
+    hi = v["opvisningMin"] - engine.GANG_MIN - warm
+    busy = [(o["opvarmningStartMin"], o["opvarmningSlutMin"]) for i, o in views.items()
+            if i != row_id and o["status"] == "OK" and o["opvarmningHalBeregnet"] == hal]
+    free = [s for s in range(max(lo, wanted - PLACE_SNAP_MIN), min(hi, wanted + PLACE_SNAP_MIN) + 1)
+            if s != wanted and all(s + warm <= a or s >= b for a, b in busy)]
+    free.sort(key=lambda s: (abs(s - wanted), s))
+    return [f"{s // 60:02d}:{s % 60:02d}" for s in free[:PLACE_SNAP_TRIES]]
 
 
 SOLVE_MIN_MINUTES = 10     # kortere opvarmning end dette foreslås aldrig
@@ -798,7 +843,7 @@ def _program_move(plan: dict, views: dict, u: dict) -> Optional[dict]:
     hal = u["opvisningHal"]
     order = [r["id"] for r in sorted(_rows_in(plan, hal), key=lambda r: r["Order"])]
     ok_now = _ok_ids(views)
-    wishes = {r["id"]: r.get("Wish") for r in plan["raw_rows"]}
+    wishes = {r["id"]: (None if r.get("WishOverride") else r.get("Wish")) for r in plan["raw_rows"]}
     sides = {rid: (wishes[rid] == "efter") if wishes.get(rid) else _after_one(views[rid]["opvisningMin"])
              for rid in order}
     rest = [rid for rid in order if rid != u["id"]]

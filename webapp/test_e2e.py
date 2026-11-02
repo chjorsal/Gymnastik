@@ -327,13 +327,13 @@ def new_features(page, tmp, dialogs):
     red = page.locator(".tl-lane-problem .tl-block").nth(1)   # D (B er nr. 0)
     lane = page.locator(".tl-lane", has=page.locator(".tl-lane-name", has_text="Varm 1")).locator(".tl-track")
     before = len(dialogs)
-    red.drag_to(lane, target_position={"x": x_at("08:30"), "y": 20})
+    red.drag_to(lane, source_position={"x": 2, "y": 5}, target_position={"x": x_at("08:30"), "y": 20})
     page.wait_for_timeout(800)
     d = page.evaluate("() => STATE.rows.find(r => r.hold === 'D')")
     check("træk til en optaget tid afvises med besked, D uændret",
           len(dialogs) > before and "ikke plads" in dialogs[-1] and d["status"] != "OK", dialogs[-1:])
     red = page.locator(".tl-lane-problem .tl-block").nth(1)
-    red.drag_to(lane, target_position={"x": x_at("08:05"), "y": 20})
+    red.drag_to(lane, source_position={"x": 2, "y": 5}, target_position={"x": x_at("08:05"), "y": 20})
     page.wait_for_timeout(800)
     check("træk til mere end 45 min før opvisningen afvises med besked",
           "45 min" in dialogs[-1] and page.evaluate("() => STATE.rows.find(r => r.hold === 'D').status") != "OK", dialogs[-1:])
@@ -348,17 +348,30 @@ def new_features(page, tmp, dialogs):
     tl = page.evaluate("() => { const d = document.getElementById('timeline').dataset;"
                        " return {from: +d.from, span: +d.span, w: +d.trackW}; }")
     lane2 = page.locator(".tl-lane", has=page.locator(".tl-lane-name", has_text="Varm 2")).locator(".tl-track")
-    page.locator(".tl-lane-problem .tl-block").nth(1).drag_to(lane2, target_position={"x": x_at("09:10"), "y": 20})
+    page.locator(".tl-lane-problem .tl-block").nth(1).drag_to(lane2, source_position={"x": 2, "y": 5}, target_position={"x": x_at("09:10"), "y": 20})
     page.wait_for_function("() => STATE.rows.find(r => r.hold === 'D').status === 'OK'")
     d = page.evaluate("() => STATE.rows.find(r => r.hold === 'D')")
     check("træk D til en ledig tid giver opvarmning der (Varm 2 09:10)",
           (d["opvarmningHalBeregnet"], d["opvarmningStart"]) == ("Varm 2", "09:10"), d)
     tl = page.evaluate("() => { const d = document.getElementById('timeline').dataset;"
                        " return {from: +d.from, span: +d.span, w: +d.trackW}; }")
-    page.locator(".tl-lane-problem .tl-block").first.drag_to(lane2, target_position={"x": x_at("08:50"), "y": 20})
+    page.locator(".tl-lane-problem .tl-block").first.drag_to(lane2, source_position={"x": 2, "y": 5}, target_position={"x": x_at("08:50"), "y": 20})
     page.wait_for_function("() => STATE.rows.find(r => r.hold === 'B').status === 'OK'")
     check("ingen hold uden plads -> ingen rød linje og ingen rød række",
           page.is_hidden("#problem-banner") and page.locator(".tl-lane-problem").count() == 0)
+
+    # Griber man midt i en blok, er det blokkens forkant, der lander på tiden.
+    tl = page.evaluate("() => { const d = document.getElementById('timeline').dataset;"
+                       " return {from: +d.from, span: +d.span, w: +d.trackW}; }")
+    block = page.locator(".tl-lane", has=page.locator(".tl-lane-name", has_text="Varm 2")).locator(
+        ".tl-block[aria-label^='D, ']")
+    box = block.bounding_box()
+    block.drag_to(lane2, source_position={"x": box["width"] / 2, "y": 5},
+                  target_position={"x": x_at("09:05") + box["width"] / 2, "y": 20})
+    page.wait_for_timeout(800)
+    d = page.evaluate("() => STATE.rows.find(r => r.hold === 'D')")
+    check("blok grebet i midten: forkanten lander ved 09:05",
+          d["status"] == "OK" and abs(d["opvarmningStartMin"] - (9 * 60 + 5)) <= 2, d["opvarmningStart"])
 
 
 def add_from_menu(page, item):
@@ -531,7 +544,7 @@ def comment_tests(page, tmp):
     check("Esc lukker vinduet", True)
 
 
-def efterskole_tests(page, tmp):
+def efterskole_tests(page, tmp, dialogs):
     """Efterskolelisten: indlæs, vælg dag, sæt efterskoler på pladserne "EFTERSKOLE …"."""
     api(page, "POST", "/api/reset")
     refresh(page)
@@ -564,7 +577,7 @@ def efterskole_tests(page, tmp):
 
     def options(name):
         row = page.locator("#table-body tr", has_text=name)
-        return [o for o in row.locator(".eft-select option").all_inner_texts()][1:]
+        return [o for o in row.locator(".eft-select > option").all_inner_texts()][1:]
     before, after = options("EFTERSKOLE 1"), options("EFTERSKOLE 2")
     check("pladsen før kl. 13 tilbyder kun efterskoler, der må gå på før 13",
           any("Alfa" in o for o in before) and any("Gamma" in o for o in before)
@@ -591,6 +604,28 @@ def efterskole_tests(page, tmp):
     page.wait_for_function("() => STATE.rows.some(r => r.wishWarning)")
     check("en efterskole flyttet før kl. 13 får en advarsel",
           "Ønsker at gå på efter kl. 13" in page.locator("#table-body tr", has_text="Beta Efterskole").inner_text())
+    beta = page.locator("#table-body tr", has_text="Beta Efterskole")
+    beta.locator(".problem-message .pin-release").click()
+    page.wait_for_function("() => STATE.rows.some(r => r.wishOverride)")
+    check("tilsidesæt ønsket fjerner advarslen", beta.locator(".problem-message").count() == 0
+          and "tilsidesat" in beta.inner_text(), beta.inner_text())
+    beta.locator(".eft-badge .pin-release", has_text="brug ønsket igen").click()
+    page.wait_for_function("() => !STATE.rows.some(r => r.wishOverride)")
+    check("brug ønsket igen giver advarslen tilbage", beta.locator(".problem-message").count() == 1)
+    page.fill("#hal-start-time", "12:30")
+    page.press("#hal-start-time", "Tab")
+    page.wait_for_function("() => !STATE.rows.some(r => r.wishWarning)")
+
+    place = page.locator("#table-body tr", has_text="EFTERSKOLE 3")
+    check("pladsen efter kl. 13 tilbyder Alfa under 'tilsidesæt ønsket'",
+          place.locator("optgroup option", has_text="Alfa").count() == 1)
+    n_dialogs = len(dialogs)
+    place.locator(".eft-select").select_option("Alfa Efterskole")
+    page.wait_for_function("() => STATE.rows.some(r => r.hold === 'Alfa Efterskole')")
+    alfa = page.locator("#table-body tr", has_text="Alfa Efterskole")
+    check("et ekstra ja, og Alfa står på pladsen uden advarsel",
+          len(dialogs) == n_dialogs + 1 and "Sæt den her alligevel" in dialogs[-1]
+          and "tilsidesat" in alfa.inner_text() and "Ønsker at gå på" not in alfa.inner_text(), dialogs[-1:])
     check("ingen personoplysninger fra listen på siden", not any(s in page.content() for s in SECRETS))
 
     page.click("#eft-remove")
@@ -857,7 +892,7 @@ def run(mode):
             program_move_tests(page, tmp)
             earlier_tests(page, tmp, dialogs)
             comment_tests(page, tmp)
-            efterskole_tests(page, tmp)
+            efterskole_tests(page, tmp, dialogs)
             drop_tests(page, tmp, dialogs)
             if mode == "server":
                 check("data-sektionen er skjult i serverudgaven", page.is_hidden("#data-section"))

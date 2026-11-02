@@ -426,6 +426,7 @@ tr.row-problem > td:first-child { box-shadow: inset 4px 0 0 var(--signal); }
 .eft-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; background: var(--accent-soft); font-size: 13.5px; }
 .eft-chip .comment-btn { min-width: 24px; min-height: 24px; padding: 3px; margin-left: 0; }
 .eft-wish { font-size: 12.5px; color: var(--slate); font-weight: 600; }
+.problem-message .pin-release { margin-left: 4px; white-space: nowrap; }
 .eft-select { margin-top: 4px; max-width: 320px; }
 .eft-badge { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; font-size: 12.5px; color: var(--slate); font-weight: 600; }
 

@@ -571,6 +571,15 @@ def run():
           err is not None and "ikke plads" in err.message and plan_p == before, err and err.message)
     err = raises(lambda: actions.place_warmup(plan_p, a["id"], "V1", "08:50"), 400)
     check("place_warmup that ends after the show is refused", err is not None and plan_p == before)
+    va = {r["id"]: r for r in actions.payload(plan_p)["rows"]}[a["id"]]
+    latest = va["opvisningMin"] - 5 - actions._effective_minutes(va)
+    late = f"{(latest + 4) // 60:02d}:{(latest + 4) % 60:02d}"
+    check("a typed time a few minutes too late is refused", raises(lambda: actions.place_warmup(plan_p, a["id"], "V1", late)))
+    actions.place_warmup(plan_p, a["id"], "V1", late, snap=True)
+    va = {r["id"]: r for r in actions.payload(plan_p)["rows"]}[a["id"]]
+    check("a timeline drop a few minutes off snaps to the nearest free minute",
+          (va["status"], va["opvarmningStartMin"]) == ("OK", latest), va)
+    plan_p = before
 
     # ---------- kortere opvarmning giver plads (ned til 10 min) ----------
     plan_s2 = actions.new_plan()
@@ -858,6 +867,12 @@ def run():
     e = raises(lambda: actions.assign_efterskole(plan, p2, "Alfa Efterskole"))
     check("a school wishing before 13 cannot take a place at 13:10",
           e and "før kl. 13" in e.message and "13:10" in e.message, e)
+    actions.assign_efterskole(plan, p2, "Alfa Efterskole", override=True)
+    v2 = next(r for r in actions.payload(plan)["rows"] if r["id"] == p2)
+    check("with override the school takes the place without a warning",
+          (v2["hold"], v2["wishOverride"], v2["wishWarning"]) == ("Alfa Efterskole", True, ""), v2)
+    actions.unassign_efterskole(plan, p2)
+    check("unassign clears the override", actions._find_row(plan, p2).get("WishOverride") is False)
     e = raises(lambda: actions.assign_efterskole(plan, ids["Hold A"], "Gamma Efterskole"))
     check("a real team is not a place for an efterskole", e and "EFTERSKOLE" in e.message, e)
     check("an unknown school is refused", raises(lambda: actions.assign_efterskole(plan, p1, "Ukendt")) is not None)
@@ -875,6 +890,8 @@ def run():
           next(s for s in p["efterskoler"]["schools"] if s["name"] == "Alfa Efterskole")["rowId"] == p1)
     e = raises(lambda: actions.assign_efterskole(plan, p3, "Alfa Efterskole"))
     check("a school cannot get two places", e and "allerede" in e.message, e)
+    e = raises(lambda: actions.assign_efterskole(plan, p3, "Alfa Efterskole", override=True))
+    check("override does not allow two places", e and "allerede" in e.message, e)
     check("negative warm-up minutes are refused",
           raises(lambda: actions.patch_row(plan, ids["Hold A"], "opvarmningMin", -5)) is not None)
     check("a placed school cannot be renamed", raises(lambda: actions.patch_row(plan, p1, "hold", "Andet navn")) is not None)
@@ -901,7 +918,20 @@ def run():
     warn = {r["hold"]: r["wishWarning"] for r in actions.payload(plan)["rows"]}
     check("a school moved to the wrong side of 13 gets a warning",
           "efter kl. 13" in warn["Beta Efterskole"] and warn["Alfa Efterskole"] == "", warn)
+    actions.set_wish_override(plan, p2, True)
+    v2 = next(r for r in actions.payload(plan)["rows"] if r["id"] == p2)
+    check("overriding the wish removes the warning", v2["wishWarning"] == "" and v2["wishOverride"] is True, v2)
+    actions.set_wish_override(plan, p2, False)
+    check("the wish can be switched back on",
+          next(r for r in actions.payload(plan)["rows"] if r["id"] == p2)["wishWarning"] != "")
+    check("override on an empty place gives 404", raises(lambda: actions.set_wish_override(plan, p3, True), 404))
     actions.set_show_hall_start_time(plan, "Sal A", "12:30")
+
+    e = raises(lambda: actions.assign_efterskole(plan, p3, "Gamma Efterskole", override=True))
+    check("override is harmless for a school without a wish", e is None and actions._find_row(plan, p3)["WishOverride"] is False)
+    check("a school without a wish has nothing to override",
+          raises(lambda: actions.set_wish_override(plan, p3, True)) is not None)
+    actions.unassign_efterskole(plan, p3)
 
     actions.unassign_efterskole(plan, p2)
     r2 = actions._find_row(plan, p2)
@@ -930,6 +960,10 @@ def run():
     check("Alfa now has a wish warning", views[order[0]]["opvisningTid"] == "13:00")
     move = actions._program_move(plan, views, views[order[0]])
     check("a program move brings the school back before 13", move and move["toTid"] < "13:00", move)
+    actions.set_wish_override(plan, order[0], True)
+    move = actions._program_move(plan, views, views[order[0]])
+    check("an overridden wish is not used for program moves", move is None or move["toTid"] >= "13:00", move)
+    actions.set_wish_override(plan, order[0], False)
     plain = actions._program_move(plan, views, views[order[3]])
     check("a team without a wish is never moved across 13",
           plain is None or plain["toTid"] >= "13:00" or views[order[3]]["opvisningMin"] < 780, plain)

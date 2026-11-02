@@ -178,9 +178,9 @@ def random_step(rng, plan, log):
         ["upload", "upload_to_halls", "patch", "delete_row", "move_rows", "delete_rows", "special", "team",
          "place", "reorder", "swap", "solve", "apply_junk", "reset", "warm_create", "warm_rename", "warm_delete",
          "prio", "show_create", "show_rename", "show_time", "show_delete", "export", "reopen",
-         "eft_load", "eft_day", "eft_assign", "eft_unassign", "eft_remove"],
+         "eft_load", "eft_day", "eft_assign", "eft_unassign", "eft_remove", "eft_override"],
         weights=[4, 2, 14, 2, 3, 1, 3, 3, 6, 4, 4, 2, 1, 0.3, 2, 1.5, 1, 1, 2, 1.5, 3, 0.8, 0.5, 1,
-                 1, 1, 5, 1.5, 0.3])[0]
+                 1, 1, 5, 1.5, 0.3, 1.5])[0]
     if choice == "upload":
         files = rng.sample(REAL + ODD, rng.randint(1, 2))
         hal = pick(show, None, "", "Ny hal", *WEIRD_TEXT[:4])
@@ -223,8 +223,9 @@ def random_step(rng, plan, log):
         A.add_team(plan, hal, n)
     elif choice == "place":
         rid, hal, t = any_id(), pick(warm, "Findes ikke"), pick(WEIRD_TIMES)
-        log.append(f"place {rid} {hal!r} {t!r}")
-        A.place_warmup(plan, rid, hal, t)
+        snap = rng.random() < 0.5
+        log.append(f"place {rid} {hal!r} {t!r} snap={snap}")
+        A.place_warmup(plan, rid, hal, t, snap)
     elif choice == "reorder":
         hal = pick(show, "Findes ikke")
         in_hal = [r["id"] for r in rows if r["OpvisningHal"] == hal]
@@ -257,7 +258,7 @@ def random_step(rng, plan, log):
             v1 = A._views(plan)
             if v1[m["id"]]["status"] != "OK" or not A._ok_ids(v0) <= A._ok_ids(v1):
                 raise AssertionError("forslaget om at flytte i programmet gav ikke plads eller skubbede hold ud")
-            wish = {r["id"]: r.get("Wish") for r in plan["raw_rows"]}
+            wish = {r["id"]: (None if r.get("WishOverride") else r.get("Wish")) for r in plan["raw_rows"]}
             if any((v0[i]["opvisningMin"] >= 780) != (v1[i]["opvisningMin"] >= 780)
                    and (wish.get(i) is None or (v1[i]["opvisningMin"] >= 780) != (wish[i] == "efter"))
                    for i in v0 if v0[i]["opvisningMin"] is not None):
@@ -337,9 +338,14 @@ def random_step(rng, plan, log):
     elif choice == "eft_assign":
         places = [r["id"] for r in rows if A._is_place(r)]
         rid = pick(places, *([any_id()] if rng.random() < 0.2 else []))
-        school = rng.choice(SCHOOLS)
-        log.append(f"eft_assign {rid} {school!r}")
-        A.assign_efterskole(plan, rid, school)
+        school, override = rng.choice(SCHOOLS), rng.random() < 0.3
+        log.append(f"eft_assign {rid} {school!r} override={override}")
+        A.assign_efterskole(plan, rid, school, override)
+    elif choice == "eft_override":
+        rid = pick([r["id"] for r in rows if r.get("Placeholder")], any_id())
+        value = rng.random() < 0.7
+        log.append(f"eft_override {rid} {value}")
+        A.set_wish_override(plan, rid, value)
     elif choice == "eft_unassign":
         rid = pick([r["id"] for r in rows if r.get("Placeholder")], any_id())
         log.append(f"eft_unassign {rid}")
