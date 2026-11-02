@@ -223,8 +223,9 @@ def random_step(rng, plan, log):
         A.add_team(plan, hal, n)
     elif choice == "place":
         rid, hal, t = any_id(), pick(warm, "Findes ikke"), pick(WEIRD_TIMES)
-        log.append(f"place {rid} {hal!r} {t!r}")
-        A.place_warmup(plan, rid, hal, t)
+        snap = rng.random() < 0.5
+        log.append(f"place {rid} {hal!r} {t!r} snap={snap}")
+        A.place_warmup(plan, rid, hal, t, snap)
     elif choice == "reorder":
         hal = pick(show, "Findes ikke")
         in_hal = [r["id"] for r in rows if r["OpvisningHal"] == hal]

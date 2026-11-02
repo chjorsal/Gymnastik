@@ -112,6 +112,7 @@ class RowsDelete(BaseModel):
 class PlaceWarmup(BaseModel):
     hal: str
     start: str
+    snap: bool = False
 
 
 class ReorderPayload(BaseModel):
@@ -235,7 +236,7 @@ def add_team(payload: TeamCreate):
 
 @app.post("/api/rows/{row_id}/place")
 def place_warmup(row_id: str, payload: PlaceWarmup):
-    return run_action(actions.place_warmup, row_id, payload.hal, payload.start)
+    return run_action(actions.place_warmup, row_id, payload.hal, payload.start, payload.snap)
 
 
 @app.get("/api/solve")

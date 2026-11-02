@@ -571,6 +571,15 @@ def run():
           err is not None and "ikke plads" in err.message and plan_p == before, err and err.message)
     err = raises(lambda: actions.place_warmup(plan_p, a["id"], "V1", "08:50"), 400)
     check("place_warmup that ends after the show is refused", err is not None and plan_p == before)
+    va = {r["id"]: r for r in actions.payload(plan_p)["rows"]}[a["id"]]
+    latest = va["opvisningMin"] - 5 - actions._effective_minutes(va)
+    late = f"{(latest + 4) // 60:02d}:{(latest + 4) % 60:02d}"
+    check("a typed time a few minutes too late is refused", raises(lambda: actions.place_warmup(plan_p, a["id"], "V1", late)))
+    actions.place_warmup(plan_p, a["id"], "V1", late, snap=True)
+    va = {r["id"]: r for r in actions.payload(plan_p)["rows"]}[a["id"]]
+    check("a timeline drop a few minutes off snaps to the nearest free minute",
+          (va["status"], va["opvarmningStartMin"]) == ("OK", latest), va)
+    plan_p = before
 
     # ---------- kortere opvarmning giver plads (ned til 10 min) ----------
     plan_s2 = actions.new_plan()

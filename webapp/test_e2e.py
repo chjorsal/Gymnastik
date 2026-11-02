@@ -327,13 +327,13 @@ def new_features(page, tmp, dialogs):
     red = page.locator(".tl-lane-problem .tl-block").nth(1)   # D (B er nr. 0)
     lane = page.locator(".tl-lane", has=page.locator(".tl-lane-name", has_text="Varm 1")).locator(".tl-track")
     before = len(dialogs)
-    red.drag_to(lane, target_position={"x": x_at("08:30"), "y": 20})
+    red.drag_to(lane, source_position={"x": 2, "y": 5}, target_position={"x": x_at("08:30"), "y": 20})
     page.wait_for_timeout(800)
     d = page.evaluate("() => STATE.rows.find(r => r.hold === 'D')")
     check("træk til en optaget tid afvises med besked, D uændret",
           len(dialogs) > before and "ikke plads" in dialogs[-1] and d["status"] != "OK", dialogs[-1:])
     red = page.locator(".tl-lane-problem .tl-block").nth(1)
-    red.drag_to(lane, target_position={"x": x_at("08:05"), "y": 20})
+    red.drag_to(lane, source_position={"x": 2, "y": 5}, target_position={"x": x_at("08:05"), "y": 20})
     page.wait_for_timeout(800)
     check("træk til mere end 45 min før opvisningen afvises med besked",
           "45 min" in dialogs[-1] and page.evaluate("() => STATE.rows.find(r => r.hold === 'D').status") != "OK", dialogs[-1:])
@@ -348,17 +348,30 @@ def new_features(page, tmp, dialogs):
     tl = page.evaluate("() => { const d = document.getElementById('timeline').dataset;"
                        " return {from: +d.from, span: +d.span, w: +d.trackW}; }")
     lane2 = page.locator(".tl-lane", has=page.locator(".tl-lane-name", has_text="Varm 2")).locator(".tl-track")
-    page.locator(".tl-lane-problem .tl-block").nth(1).drag_to(lane2, target_position={"x": x_at("09:10"), "y": 20})
+    page.locator(".tl-lane-problem .tl-block").nth(1).drag_to(lane2, source_position={"x": 2, "y": 5}, target_position={"x": x_at("09:10"), "y": 20})
     page.wait_for_function("() => STATE.rows.find(r => r.hold === 'D').status === 'OK'")
     d = page.evaluate("() => STATE.rows.find(r => r.hold === 'D')")
     check("træk D til en ledig tid giver opvarmning der (Varm 2 09:10)",
           (d["opvarmningHalBeregnet"], d["opvarmningStart"]) == ("Varm 2", "09:10"), d)
     tl = page.evaluate("() => { const d = document.getElementById('timeline').dataset;"
                        " return {from: +d.from, span: +d.span, w: +d.trackW}; }")
-    page.locator(".tl-lane-problem .tl-block").first.drag_to(lane2, target_position={"x": x_at("08:50"), "y": 20})
+    page.locator(".tl-lane-problem .tl-block").first.drag_to(lane2, source_position={"x": 2, "y": 5}, target_position={"x": x_at("08:50"), "y": 20})
     page.wait_for_function("() => STATE.rows.find(r => r.hold === 'B').status === 'OK'")
     check("ingen hold uden plads -> ingen rød linje og ingen rød række",
           page.is_hidden("#problem-banner") and page.locator(".tl-lane-problem").count() == 0)
+
+    # Griber man midt i en blok, er det blokkens forkant, der lander på tiden.
+    tl = page.evaluate("() => { const d = document.getElementById('timeline').dataset;"
+                       " return {from: +d.from, span: +d.span, w: +d.trackW}; }")
+    block = page.locator(".tl-lane", has=page.locator(".tl-lane-name", has_text="Varm 2")).locator(
+        ".tl-block[aria-label^='D, ']")
+    box = block.bounding_box()
+    block.drag_to(lane2, source_position={"x": box["width"] / 2, "y": 5},
+                  target_position={"x": x_at("09:05") + box["width"] / 2, "y": 20})
+    page.wait_for_timeout(800)
+    d = page.evaluate("() => STATE.rows.find(r => r.hold === 'D')")
+    check("blok grebet i midten: forkanten lander ved 09:05",
+          d["status"] == "OK" and abs(d["opvarmningStartMin"] - (9 * 60 + 5)) <= 2, d["opvarmningStart"])
 
 
 def add_from_menu(page, item):

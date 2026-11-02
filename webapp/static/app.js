@@ -26,6 +26,7 @@ let activeWarmupHal = readSetting(ACTIVE_WARMUP_HAL_KEY);
 // (sættes, lige før den åbnes). Uden handler indlæses de med det samme.
 let uploadTarget = null;
 let fileHandler = null;
+let dragGrab = null;   // { id, minutes }: hvor i en tidslinjeblok man greb, mens den trækkes
 // Kom i gang: filer lagt klar pr. opvisningshal, indlæses samlet med
 // "Lav opvarmningsplan". Kun i hukommelsen — forsvinder ved genindlæsning.
 const pendingFiles = new Map();
@@ -1108,7 +1109,8 @@ function renderTimeline(teams) {
   el.dataset.from = from;
   el.dataset.span = span;
   el.dataset.trackW = trackW;
-  const minuteAt = (x) => Math.round((from + (x / trackW) * span) / 5) * 5;
+  // hele minutter; serveren finder selv nærmeste ledige minut, hvis det er lige ved siden af
+  const minuteAt = (x) => Math.round(from + (x / trackW) * span);
 
   const gridLines = () => {
     const frag = document.createDocumentFragment();
@@ -1146,7 +1148,14 @@ function renderTimeline(teams) {
     block.title = title;
     block.setAttribute("aria-label", title.replaceAll("\n", ", "));
     block.addEventListener("click", onClick);
-    if (dragId) makeDragSource(block, dragId);
+    if (dragId) {
+      makeDragSource(block, dragId);
+      // Hvor i blokken man greb: så lander blokkens forkant, ikke musen, på det nye tidspunkt.
+      block.addEventListener("dragstart", (e) => {
+        dragGrab = { id: dragId, minutes: (e.offsetX / trackW) * span };
+      });
+      block.addEventListener("dragend", () => { dragGrab = null; });
+    }
     track.appendChild(block);
   };
 
@@ -1172,8 +1181,9 @@ function renderTimeline(teams) {
     // Slip et hold uden plads her: opvarmningen starter hvor det slippes
     // (rundet til 5 min). Serveren afviser, hvis der ikke er plads.
     makeDropTarget(track, (id, e) => {
-      const start = fmtMinutes(minuteAt(e.clientX - track.getBoundingClientRect().left));
-      return update(apiJSON(`/api/rows/${encodeURIComponent(id)}/place`, "POST", { hal, start }));
+      const grab = dragGrab && dragGrab.id === id ? dragGrab.minutes : 0;
+      const start = fmtMinutes(minuteAt(e.clientX - track.getBoundingClientRect().left) - Math.round(grab));
+      return update(apiJSON(`/api/rows/${encodeURIComponent(id)}/place`, "POST", { hal, start, snap: true }));
     });
     placed.filter((r) => r.opvarmningHalBeregnet === hal).forEach((r) => {
       addBlock(track, {
