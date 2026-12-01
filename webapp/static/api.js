@@ -81,6 +81,7 @@ const Api = (() => {
     ["POST", /^\/api\/rows\/special$/, (m, b) => ["add_special_row", { hal: b.hal, row_type: b.type }]],
     ["POST", /^\/api\/rows\/([^/]+)\/place$/, (m, b) => ["place_warmup", { row_id: decodeURIComponent(m[1]), hal: b.hal, start: b.start, snap: !!b.snap }]],
     ["GET", /^\/api\/solve$/, () => ["solve", {}]],
+    ["POST", /^\/api\/undo$/, () => ["undo", {}]],
     ["POST", /^\/api\/solution$/, (m, b) => ["apply_solution", { changes: b.changes }]],
     ["POST", /^\/api\/rows\/move$/, (m, b) => ["move_rows", { row_ids: b.ids, hal: b.hal }]],
     ["POST", /^\/api\/rows\/delete$/, (m, b) => ["delete_rows", { row_ids: b.ids }]],
@@ -103,6 +104,11 @@ const Api = (() => {
   let planJson = "";
   let storageWarned = false;
   let externalChange = () => {};
+  // Fortryd: planen, som den så ud før hver ændring (nyeste sidst). Kun i
+  // hukommelsen — genindlæser man siden, kan man ikke fortryde længere.
+  const undoStack = [];
+  const MAX_HISTORY = 50;
+  const withUndo = (payload) => ({ ...payload, canUndo: undoStack.length > 0 });
 
   function loadScript(src) {
     return new Promise((resolve, reject) => {
@@ -164,8 +170,15 @@ const Api = (() => {
   function answer(resJson, save = true) {
     const res = JSON.parse(resJson);
     if (!res.ok) throw new ApiError(res.error, res.status);
-    if (save) store(JSON.stringify(res.plan));
-    return res.payload;
+    if (save) {
+      const next = JSON.stringify(res.plan);
+      if (next !== planJson) {
+        undoStack.push(planJson);
+        undoStack.splice(0, undoStack.length - MAX_HISTORY);
+      }
+      store(next);
+    }
+    return withUndo(res.payload);
   }
 
   const browserT = {
@@ -197,6 +210,7 @@ const Api = (() => {
       loadStoredPlan();
       window.addEventListener("storage", (e) => {
         if (e.key !== PLAN_KEY) return;
+        undoStack.length = 0;   // planen er ændret i et andet vindue
         loadStoredPlan();
         externalChange();
       });
@@ -205,6 +219,11 @@ const Api = (() => {
       const route = ROUTES.find(([m, re]) => m === method && re.test(url));
       if (!route) throw new ApiError(`Ukendt handling: ${method} ${url}`, 400);
       const [name, args] = route[2](url.match(route[1]), body || {});
+      if (name === "undo") {
+        if (!undoStack.length) throw new ApiError("Der er ikke mere at fortryde.", 400);
+        store(undoStack.pop());
+        return answer(bridge.call(planJson, "payload", "{}"), false);
+      }
       if (name === "solve") {
         const res = JSON.parse(bridge.solve(planJson));
         if (!res.ok) throw new ApiError(res.error, res.status);
@@ -237,6 +256,7 @@ const Api = (() => {
     async openPlanFile(text) {
       const res = JSON.parse(bridge.import_plan(text));
       if (!res.ok) throw new ApiError(res.error, res.status);
+      undoStack.push(planJson);   // en forkert fil kan fortrydes
       store(JSON.stringify(res.plan));
       return answer(bridge.call(planJson, "payload", "{}"));
     },

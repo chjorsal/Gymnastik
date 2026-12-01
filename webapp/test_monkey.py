@@ -70,7 +70,8 @@ def step(page, rng, log):
     if kind == "view":
         v = rng.choice(["oversigt", "program", "opvarmning"])
         log.append(f"menu {v}")
-        page.click(f".rail-link[data-view={v}]")
+        # Første gang (ingen hold) er menuen skjult; så går logoet til forsiden.
+        page.click("#brand-home" if page.is_hidden("#topnav") else f".rail-link[data-view={v}]")
     elif kind == "click":
         btns = page.locator("button:visible, .hall-row:visible, .tl-block:visible, input[type=checkbox]:visible")
         n = btns.count()

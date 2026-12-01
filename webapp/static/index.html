@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Opvarmningsplanlægger</title>
+<title>Stævneplanlægger</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="vendor/bootstrap.min.css">
-<link rel="stylesheet" href="style.css?v=56">
+<link rel="stylesheet" href="style.css?v=57">
 </head>
 <body>
 <div id="boot" class="boot hidden" role="status" aria-live="polite">
@@ -15,59 +15,72 @@
       <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/><path d="M12 2v3"/></svg>
     </span>
     <p id="boot-text" class="boot-text">Gør klar …</p>
-    <p class="boot-hint">Første gang tager det ca. 20 sekunder.</p>
+    <p class="boot-hint">Stævneplanlægger. Første gang tager det ca. 20 sekunder.</p>
   </div>
 </div>
 
 <div class="app">
 
-  <!-- ===== Menu ===== -->
-  <aside class="rail">
-    <button id="brand-home" type="button" class="brand" title="Til oversigten">
-      <span class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/><path d="M12 2v3"/></svg>
-      </span>
-      <span class="brand-name">Opvarmning</span>
-    </button>
-
-    <nav class="rail-nav" aria-label="Sider">
-      <button type="button" class="rail-link" data-view="oversigt">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 15h4M7 11h10"/></svg>
-        <span class="rail-label">Oversigt</span>
+  <!-- ===== Top: navn, handlinger og menu ===== -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <button id="brand-home" type="button" class="brand" title="Til overblikket">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/><path d="M12 2v3"/></svg></span>
+        <span class="brand-text">
+          <span class="brand-name">Stævneplanlægger</span>
+          <span id="save-status" class="brand-sub"></span>
+        </span>
       </button>
-      <button type="button" class="rail-link" data-view="program">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg>
-        <span class="rail-label">Program</span>
-      </button>
-      <button type="button" class="rail-link" data-view="opvarmning">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/></svg>
-        <span class="rail-label">Opvarmning</span>
-        <span id="problem-count" class="rail-count hidden"></span>
-      </button>
+      <div class="topbar-actions">
+        <button id="btn-undo" type="button" class="btn btn-outline-secondary" title="Fortryd det sidste, du gjorde (Ctrl + Z)" disabled>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg>
+          Fortryd <kbd class="kbd">Ctrl+Z</kbd>
+        </button>
+        <button id="btn-halls" type="button" class="btn btn-outline-secondary" data-bs-toggle="offcanvas" data-bs-target="#halls-panel">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+          Haller og data
+        </button>
+        <button id="btn-help" type="button" class="btn btn-outline-secondary" data-bs-toggle="offcanvas" data-bs-target="#help-panel">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7"/><path d="M12 17h.01"/></svg>
+          Hjælp
+        </button>
+        <button id="btn-export" type="button" class="btn btn-primary" title="Hent planen som Excel-fil">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Hent planen
+        </button>
+      </div>
+    </div>
+    <nav id="topnav" class="topnav" aria-label="Sider">
+      <div class="topnav-inner">
+        <button type="button" class="rail-link" data-view="oversigt">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 15h4M7 11h10"/></svg>
+          <span class="rail-label">Overblik</span>
+        </button>
+        <button type="button" class="rail-link" data-view="program">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></svg>
+          <span class="rail-label">Program</span>
+        </button>
+        <button type="button" class="rail-link" data-view="opvarmning">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/></svg>
+          <span class="rail-label">Opvarmning</span>
+          <span id="problem-count" class="rail-count hidden"></span>
+        </button>
+      </div>
     </nav>
-
-    <button id="btn-halls" type="button" class="rail-link rail-settings" data-bs-toggle="offcanvas" data-bs-target="#halls-panel">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
-      <span class="rail-label">Haller</span>
-    </button>
-  </aside>
+  </header>
 
   <!-- ===== Indhold ===== -->
   <main class="main">
     <header class="page-head">
       <div>
-        <h1 id="page-title" class="page-title">Oversigt</h1>
+        <h1 id="page-title" class="page-title">Overblik</h1>
         <p id="page-sub" class="page-sub"></p>
       </div>
       <div class="page-actions">
         <input type="file" id="file-input" multiple accept=".xlsx" class="visually-hidden" tabindex="-1">
-        <button id="btn-upload" type="button" class="btn btn-outline-secondary" title="Indlæs programmet fra en Excel-fil">
+        <button id="btn-upload" type="button" class="btn btn-outline-secondary" title="Indlæs holdene fra en Excel-fil">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-          Indlæs program
-        </button>
-        <button id="btn-export" type="button" class="btn btn-primary" title="Hent opvarmningsplanen som Excel-fil">
-          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          Hent plan
+          Indlæs Excel-fil
         </button>
       </div>
     </header>
@@ -81,45 +94,60 @@
             <span class="step-mark"></span>
             <div class="step-body">
               <h2 class="step-title">Hvor varmer holdene op?</h2>
-              <p class="step-text">Sæt stjernen ved den hal, efterskolerne skal varme op i. De kommer aldrig i de andre haller.</p>
+              <p class="step-text">Skriv navnet på hver sal, hvor holdene kan varme op.</p>
               <ul id="onb-warmup-list" class="hall-list"></ul>
               <form id="onb-warmup-form" class="add-form">
-                <input type="text" class="form-control" placeholder="Navn på opvarmningshal" aria-label="Navn på opvarmningshal" required>
-                <button type="submit" class="btn btn-outline-secondary">
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                  Tilføj
-                </button>
+                <input type="text" class="form-control" placeholder="Fx Lille sal" aria-label="Navn på opvarmningssal" required>
+                <button type="submit" class="btn btn-outline-primary"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Tilføj sal</button>
               </form>
+              <p class="step-hint">Stjernen viser den sal, hvor efterskolerne varmer op. De kommer aldrig i de andre sale. Tryk på stjernen ved en anden sal for at flytte den.</p>
             </div>
           </li>
           <li id="step-show" class="step">
             <span class="step-mark"></span>
             <div class="step-body">
-              <h2 class="step-title">Hvor optræder holdene — og hvornår starter programmet?</h2>
-              <p class="step-text">Læg hver Excel-fil klar under sin hal. Eller læg det hele i én hal og fordel holdene bagefter under Program.</p>
+              <h2 class="step-title">Hvor optræder holdene?</h2>
+              <p class="step-text">Ret hallens navn og hvornår programmet starter. Læg så Excel-filen med holdene i feltet, eller skriv holdene ind selv.</p>
               <ul id="onb-show-list" class="hall-list"></ul>
-              <form id="onb-show-form" class="add-form">
-                <input type="text" class="form-control" placeholder="Navn på opvisningshal" aria-label="Navn på opvisningshal" required>
+              <button id="btn-manual-teams" type="button" class="link-btn">Har du ingen fil? Skriv holdene ind selv</button>
+              <form id="onb-show-form" class="add-form add-hall-form">
+                <span class="add-form-label">Optræder holdene også i en anden hal?</span>
+                <input type="text" class="form-control" placeholder="Navn på hallen" aria-label="Navn på opvisningshal" required>
                 <input type="text" class="form-control start-time-input" placeholder="09:00" aria-label="Starttid">
-                <button type="submit" class="btn btn-outline-secondary">
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                  Tilføj
-                </button>
+                <button type="submit" class="btn btn-outline-primary"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Tilføj hal</button>
               </form>
             </div>
           </li>
           <li id="step-check" class="step">
             <span class="step-mark"></span>
-            <div class="step-body">
-              <h2 class="step-title">Lav planen</h2>
-              <p class="step-text">Når filerne ligger klar under hallerne, fordeles opvarmningen af sig selv.</p>
+            <div class="step-body step-make">
+              <div>
+                <h2 class="step-title">Lav planen</h2>
+                <p id="make-plan-hint" class="step-text"></p>
+              </div>
               <button id="btn-make-plan" type="button" class="btn btn-primary btn-lg" disabled>
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
-                Lav opvarmningsplan
+                Lav opvisningsplan
               </button>
             </div>
           </li>
         </ol>
+
+        <aside class="onb-aside" aria-label="Om planlæggeren">
+          <section class="info-box info-sun">
+            <h2>Hvad kan planlæggeren?</h2>
+            <ul>
+              <li><strong>Lægge programmet</strong> for opvisningen: hvilke hold der optræder, i hvilken rækkefølge, og hvornår.</li>
+              <li><strong>Finde opvarmning</strong> til hvert hold: hvilken sal og hvornår, så ingen støder sammen.</li>
+              <li><strong>Hente det hele som Excel-fil</strong>, klar til at dele med foreninger og frivillige.</li>
+            </ul>
+            <p>Du kan starte med en Excel-fil med holdene eller skrive holdene ind selv.</p>
+          </section>
+          <section class="info-box">
+            <h2>Dine data</h2>
+            <p>Planen bliver kun gemt her på computeren. Den sendes ikke til nogen. Gem en kopi under <strong>Haller og data</strong> undervejs.</p>
+          </section>
+        </aside>
       </div>
 
       <div id="overview-data" class="hidden">
@@ -133,14 +161,27 @@
             <h2 class="section-title">Opvarmning i løbet af dagen</h2>
             <div id="timeline-legend" class="legend" title="Farven viser, hvilken opvisningshal holdet skal optræde i"></div>
           </div>
+          <p class="timeline-hint">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12"/><path d="M11 11.5v-2a1.5 1.5 0 0 1 3 0V12"/><path d="M14 10.5a1.5 1.5 0 0 1 3 0V12"/><path d="M17 11.5a1.5 1.5 0 0 1 3 0V16a6 6 0 0 1-6 6h-2c-2.8 0-4.5-.9-6-3.2l-2.6-4a1.5 1.5 0 0 1 2.5-1.7L8 15"/></svg>
+            <span><strong>Klik på et hold</strong> for at se, hvor det kan flyttes hen. <strong>Træk det</strong> så hen på et grønt felt, eller brug knapperne under tidslinjen.</span>
+          </p>
           <div class="timeline-scroll">
             <div id="timeline" class="timeline"></div>
           </div>
+          <div id="tl-selection" class="tl-selection hidden" role="region" aria-live="polite" aria-label="Valgt hold"></div>
         </section>
 
         <section class="card-panel">
           <h2 class="section-title">Opvisningshaller</h2>
           <ul id="show-hall-summary" class="hall-rows"></ul>
+        </section>
+
+        <section class="info-box info-sun next-step">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>
+          <div>
+            <h2>Næste skridt</h2>
+            <p>Når alle hold har en opvarmning, trykker du <strong>Hent planen</strong> øverst og får planen som Excel-fil.</p>
+          </div>
         </section>
       </div>
     </section>
@@ -152,7 +193,7 @@
       <div id="hal-toolbar" class="toolbar hidden">
         <label class="start-label" for="hal-start-time">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-          Programmet starter
+          Programmet starter kl.
           <input type="text" id="hal-start-time" placeholder="09:00" class="form-control start-time-input">
         </label>
         <div class="dropdown">
@@ -161,25 +202,28 @@
             Tilføj
           </button>
           <ul class="dropdown-menu dropdown-menu-end add-menu">
+            <li><span class="dropdown-header">Hold og pauser</span></li>
             <li><button id="btn-add-team" type="button" class="dropdown-item add-main">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="7" r="3.2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><circle cx="17" cy="8" r="2.6"/><path d="M16 14.6c2.8.2 5 2.1 5 5.4"/></svg>
-              Hold</button></li>
+              <span class="add-text"><strong>Hold</strong><small>Et hold, der optræder og skal varme op</small></span></button></li>
             <li><button type="button" class="dropdown-item add-main add-special" data-type="pause">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5z"/><path d="M16 11h1.5a2.5 2.5 0 0 1 0 5H16"/><path d="M8 3c0 1.5 1 1.5 1 3M12 3c0 1.5 1 1.5 1 3"/></svg>
-              Pause</button></li>
+              <span class="add-text"><strong>Pause</strong><small>Ingen på gulvet · 10 min</small></span></button></li>
             <li><hr class="dropdown-divider"></li>
+            <li><span class="dropdown-header">Andre programpunkter</span></li>
             <li><button type="button" class="dropdown-item add-special" data-type="dorene_aabner">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21h16"/><path d="M6 21V4h9v17"/><path d="M15 4l4 2v15"/><circle cx="12" cy="13" r=".8" fill="currentColor"/></svg>
-              Dørene åbner</button></li>
+              <span class="add-text"><strong>Dørene åbner</strong><small>Publikum lukkes ind · 10 min</small></span></button></li>
             <li><button type="button" class="dropdown-item add-special" data-type="faneindmarch">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 21V4"/><path d="M14 4h7l-2 3 2 3h-7"/><path d="M2 14h8"/><path d="M7 11l3 3-3 3"/></svg>
-              Faneindmarch</button></li>
+              <span class="add-text"><strong>Faneindmarch</strong><small>Holdene marcherer ind med fanerne · 10 min</small></span></button></li>
             <li><button type="button" class="dropdown-item add-special" data-type="faneudmarch">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V4"/><path d="M4 4h7l-2 3 2 3H4"/><path d="M14 14h8"/><path d="M19 11l3 3-3 3"/></svg>
-              Faneudmarch</button></li>
+              <span class="add-text"><strong>Faneudmarch</strong><small>Holdene marcherer ud med fanerne · 10 min</small></span></button></li>
             <li><button type="button" class="dropdown-item add-special" data-type="tak_for_i_dag">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>
-              Tak for i dag</button></li>
+              <span class="add-text"><strong>Tak for i dag</strong><small>Afslutning på dagen · 10 min</small></span></button></li>
+            <li><p class="add-note">Nye punkter lægges nederst. Træk dem på plads med håndtaget.</p></li>
           </ul>
         </div>
       </div>
@@ -281,7 +325,7 @@
 <!-- ===== Haller (sidepanel) ===== -->
 <div class="offcanvas offcanvas-end" tabindex="-1" id="halls-panel" aria-labelledby="halls-title">
   <div class="offcanvas-header">
-    <h2 id="halls-title" class="offcanvas-title">Haller</h2>
+    <h2 id="halls-title" class="offcanvas-title">Haller og data</h2>
     <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Luk"></button>
   </div>
   <div class="offcanvas-body">
@@ -304,8 +348,8 @@
     </div>
 
     <div id="data-section" class="hall-group data-section hidden">
-      <h3 class="hall-group-title">Om data</h3>
-      <p class="hall-group-text">Dine data gemmes kun i denne browser. De sendes ikke til nogen server. Skriv ikke personnavne i Excel-filen.</p>
+      <h3 class="hall-group-title">Gem og åbn planen</h3>
+      <p class="hall-group-text">Planen gemmes kun i denne browser. Den sendes ikke til nogen. Tryk <strong>Gem plan</strong> for at få en kopi, du kan lægge i fx OneDrive. Skriv ikke personnavne i Excel-filen.</p>
       <div class="data-actions">
         <button id="btn-save-plan" type="button" class="btn btn-sm btn-outline-secondary">Gem plan</button>
         <button id="btn-open-plan" type="button" class="btn btn-sm btn-outline-secondary">Åbn plan</button>
@@ -319,6 +363,56 @@
       <p class="hall-group-text">Fjerner alle hold og programpunkter. Hallerne bevares.</p>
       <button id="btn-reset" type="button" class="btn btn-sm btn-outline-danger">Ryd alle hold</button>
     </div>
+  </div>
+</div>
+
+<!-- ===== Hjælp (sidepanel) ===== -->
+<div class="offcanvas offcanvas-end help-panel" tabindex="-1" id="help-panel" aria-labelledby="help-title">
+  <div class="offcanvas-header">
+    <div>
+      <p id="help-where" class="help-where"></p>
+      <h2 id="help-title" class="offcanvas-title">Hjælp</h2>
+    </div>
+    <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Luk hjælpen"></button>
+  </div>
+  <div class="offcanvas-body">
+    <section class="help-group">
+      <h3 class="help-group-title">På denne side</h3>
+      <div data-help="start">
+        <details open><summary>Hvordan kommer jeg i gang?</summary>
+          <ol><li>Skriv navnene på de sale, hvor holdene varmer op.</li><li>Ret navnet på hallen, hvor holdene optræder, og hvornår programmet starter.</li><li>Læg Excel-filen med holdene i feltet under hallen, og tryk <strong>Lav opvisningsplan</strong>.</li></ol></details>
+        <details><summary>Jeg har ingen Excel-fil</summary><p>Tryk <strong>Har du ingen fil? Skriv holdene ind selv</strong>. Så kommer du til programmet, hvor du tilføjer holdene ét ad gangen med <strong>Tilføj</strong>.</p></details>
+        <details><summary>Hvad betyder stjernen ved en sal?</summary><p>Stjernen viser, hvor efterskolerne varmer op. De kommer aldrig i de andre sale.</p></details>
+      </div>
+      <div data-help="oversigt">
+        <details open><summary>Et hold mangler opvarmning. Hvad gør jeg?</summary>
+          <ol><li>Tryk <strong>Find løsning</strong>. Planlæggeren prøver selv at gøre plads.</li><li>Hjalp det ikke? Gå til <strong>Opvarmning</strong> og giv holdet kortere opvarmning, ned til 10 minutter.</li><li>Stadig ikke plads? Flyt holdet lidt senere under <strong>Program</strong>.</li></ol>
+          <p>Efterskoler og DGI-hold får aldrig kortere tid end 30 minutter.</p></details>
+        <details><summary>Hvordan læser jeg tidslinjen?</summary><p>Hver række er en sal, hvor holdene varmer op. Hver klods er et hold. Farven viser, hvor holdet bagefter skal optræde.</p></details>
+        <details><summary>Hvordan flytter jeg et hold?</summary><p>Klik på holdet. De grønne felter viser, hvor det kan flyttes hen. Træk holdet hen på et grønt felt, eller brug knapperne under tidslinjen.</p></details>
+      </div>
+      <div data-help="program">
+        <details open><summary>Hvordan flytter jeg et hold i programmet?</summary><p>Tag fat i håndtaget til venstre for holdet, og træk det op eller ned. Tiderne regnes ud af sig selv.</p></details>
+        <details><summary>Hvordan tilføjer jeg en pause eller en fanemarch?</summary><p>Tryk <strong>Tilføj</strong>, og vælg punktet. Det lægges nederst, så du kan trække det på plads. Pauser, fanemarcher, Dørene åbner og Tak for i dag får ingen opvarmning.</p></details>
+        <details><summary>Hvordan flytter jeg flere hold til en anden hal?</summary><p>Sæt flueben ved holdene, vælg hallen i den mørke bjælke, og tryk <strong>Flyt</strong>.</p></details>
+      </div>
+      <div data-help="opvarmning">
+        <details open><summary>Hvordan ændrer jeg et holds opvarmning?</summary><p>Skriv en ny starttid eller et nyt antal minutter. Du kan også vælge en anden sal. Opvarmningen starter tidligst 45 minutter før holdet går på og slutter senest 5 minutter før.</p></details>
+        <details><summary>Hvad betyder "fast tid"?</summary><p>Holdet er låst til den tid, du har valgt. Tryk <strong>slip</strong> for at lade planlæggeren vælge tiden igen.</p></details>
+      </div>
+    </section>
+
+    <section class="help-group">
+      <h3 class="help-group-title">Ofte stillede spørgsmål</h3>
+      <details><summary>Hvor er min plan gemt?</summary><p>Kun her på computeren. Tryk <strong>Gem plan</strong> under <strong>Haller og data</strong> for at få en fil, du kan lægge i OneDrive eller sende videre.</p></details>
+      <details><summary>Kan jeg fortryde?</summary><p>Ja. Tryk <strong>Fortryd</strong> øverst på siden, eller tryk Ctrl + Z på tastaturet. Du kan fortryde flere gange i træk.</p></details>
+      <details><summary>Hvordan får jeg planen ud som Excel?</summary><p>Tryk <strong>Hent planen</strong> øverst. Skriv et filnavn, og tryk <strong>Hent</strong>.</p></details>
+    </section>
+
+    <a class="help-guide" href="vejledning.html" target="_blank" rel="noopener">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2z"/><path d="M8 7h6M8 11h6"/></svg>
+      Læs hele vejledningen
+    </a>
   </div>
 </div>
 
@@ -368,7 +462,7 @@
 
 <script src="vendor/bootstrap.bundle.min.js"></script>
 <script src="config.js"></script>
-<script src="api.js?v=15"></script>
-<script src="app.js?v=62"></script>
+<script src="api.js?v=16"></script>
+<script src="app.js?v=63"></script>
 </body>
 </html>
