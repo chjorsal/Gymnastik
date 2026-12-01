@@ -144,10 +144,16 @@ def check_plan(plan, where):
         if r["needsWarmup"] and plan["warmup_halls"] and r["status"] == "MANGLER":
             errs.append(f"{r['hold']} har status MANGLER, selv om der er haller")
     for hal, lst in by_hall.items():
-        lst.sort(key=lambda r: r["opvarmningStartMin"])
-        for a, b in zip(lst, lst[1:]):
-            if b["opvarmningStartMin"] < a["opvarmningSlutMin"]:
-                errs.append(f"overlap i {hal}: {a['hold']} og {b['hold']}")
+        # Samme regel som motoren (engine.overlaps med skiftetiden): to
+        # opvarmninger overlapper, hvis hver starter før den anden slutter (+ skift).
+        # En opvarmning på 0 min, der starter samtidig med en anden, overlapper
+        # ikke — men én midt i en anden gør. Alle par tjekkes, så intet skjules.
+        gap = engine.SKIFTE_MIN
+        for i, a in enumerate(lst):
+            for b in lst[i + 1:]:
+                if (a["opvarmningStartMin"] < b["opvarmningSlutMin"] + gap
+                        and b["opvarmningStartMin"] < a["opvarmningSlutMin"] + gap):
+                    errs.append(f"overlap i {hal}: {a['hold']} og {b['hold']}")
     # efterskolelisten: ingen personoplysninger, hver efterskole højst én plads
     if any(s in json.dumps(plan, ensure_ascii=False) for s in SECRETS):
         errs.append("personoplysninger fra efterskolelisten er gemt i planen")
