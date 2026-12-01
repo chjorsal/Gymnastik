@@ -36,6 +36,7 @@ DEFAULT_VARIGHED = {
     "faneindmarch": 10,
     "faneudmarch": 10,
     "dorene_aabner": 10,
+    "tak_for_i_dag": 10,
     "andet": 5,
 }
 
@@ -44,9 +45,10 @@ TYPE_LABELS = {
     "faneindmarch": "Faneindmarch",
     "faneudmarch": "Faneudmarch",
     "dorene_aabner": "Dørene åbner",
+    "tak_for_i_dag": "Tak for i dag",
 }
 
-# Ikke-hold-punkter (pause, faneindmarch, faneudmarch, dørene åbner) oprettes
+# Ikke-hold-punkter (pause, faneindmarch, faneudmarch, dørene åbner, tak for i dag) oprettes
 # manuelt af brugeren via knapperne i værktøjslinjen — de kommer ikke fra
 # Excel og skal aldrig have en opvarmningstid. Kun hold der importeres fra
 # Excel kan have opvarmning. Nøgleordslisten er kun en hjælp til at undgå at
