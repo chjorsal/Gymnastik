@@ -39,6 +39,9 @@ def common_flow(page, url, xlsx, dialogs, errors):
           and "Efterskolernes hal" in page.locator("#onb-warmup-list li").first.inner_text())
     page.locator("#onb-warmup-list li").nth(1).locator(".star").click()
     page.wait_for_function("() => STATE.priorityHall === 'Varm 2'")
+    # siden tegnes lige efter STATE er ændret — vent på teksten, ikke kun på STATE
+    page.wait_for_function("() => (document.querySelectorAll('#onb-warmup-list li')[1] || {}).innerText?.includes('Efterskolernes hal')",
+                           timeout=5000)
     check("stjernen gør en anden hal til prioritetshal", "Efterskolernes hal" in page.locator("#onb-warmup-list li").nth(1).inner_text())
     page.locator("#onb-warmup-list li").first.locator(".star").click()
     page.wait_for_function("() => STATE.priorityHall === 'Varm 1'")
@@ -570,6 +573,11 @@ def new_look_tests(page, tmp):
 
     # Fortryd med Ctrl+Z (ikke i et felt) og med knappen
     check("Fortryd kan trykkes efter en ændring", page.is_enabled("#btn-undo"))
+    page.click("#hal-start-time")
+    page.keyboard.press("Control+z")
+    page.wait_for_timeout(300)
+    check("Ctrl+Z i et tekstfelt fortryder ikke planen",
+          page.evaluate("() => STATE.rows.some(r => r.hold === 'Tak for i dag')"))
     page.locator("#page-title").click()
     page.keyboard.press("Control+z")
     page.wait_for_function("() => !STATE.rows.some(r => r.hold === 'Tak for i dag')")
