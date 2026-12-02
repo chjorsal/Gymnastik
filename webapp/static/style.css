@@ -318,8 +318,9 @@ td.narrow-col, .start-time-input, .hall-time-input, .hall-row-time { font-varian
 .timeline-scroll { overflow-x: auto; overflow-y: hidden; }
 .timeline { min-width: 720px; }
 .tl-axis, .tl-lane { display: grid; grid-template-columns: 150px 1fr; align-items: center; }
-.tl-axis { height: 26px; color: var(--slate); font-size: 14px; }
-.timeline.has-selection .tl-axis { height: 54px; align-items: start; }
+/* Plads under klokkeslættene til mærkerne Tidligst / Færdig senest, så
+   tidslinjen ikke hopper, når et hold vælges eller trækkes. */
+.tl-axis { height: 54px; align-items: start; color: var(--slate); font-size: 14px; }
 .tl-track { position: relative; height: 100%; }
 .tl-tick { position: absolute; top: 2px; transform: translateX(-50%); font-variant-numeric: tabular-nums; }
 .tl-tick:first-child { transform: none; }
@@ -343,7 +344,9 @@ td.narrow-col, .start-time-input, .hall-time-input, .hall-row-time { font-varian
 .tl-block-label { font-size: 13px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 /* Hal 2 er lys orange: mørk tekst */
 .tl-block.ink-dark { color: var(--ink); }
-.timeline.has-selection .tl-block:not(.selected) { opacity: 0.45; }
+.timeline.has-selection .tl-block:not(.selected),
+.timeline.is-dragging .tl-block:not(.dragging) { opacity: 0.45; }
+.tl-block.dragging { opacity: 0.6; }
 .tl-block.selected { outline: 3px solid var(--ink); outline-offset: 2px; z-index: 4; transform: translateY(-3px); box-shadow: 0 8px 18px rgba(29, 35, 33, 0.35); }
 .tl-window {
   position: absolute; top: 0; bottom: 0; z-index: 0;
@@ -352,9 +355,10 @@ td.narrow-col, .start-time-input, .hall-time-input, .hall-row-time { font-varian
 }
 .tl-zone {
   position: absolute; top: 3px; bottom: 3px; z-index: 1;
-  display: flex; align-items: flex-end; justify-content: center; padding: 0 4px 2px;
+  display: flex; align-items: flex-end; justify-content: flex-start; padding: 0 5px 3px;
   border: 2px dashed var(--ok); border-radius: 8px; background: #d7eedf;
-  color: #1f5c38; font: inherit; font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; cursor: copy;
+  color: #1f5c38; font: inherit; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: copy;
 }
 .tl-zone:hover { background: #c3e5cf; }
 .tl-on { position: absolute; top: -6px; bottom: -6px; z-index: 3; border-left: 2px dotted var(--signal); }
@@ -390,7 +394,17 @@ td.narrow-col, .start-time-input, .hall-time-input, .hall-row-time { font-varian
 .tl-block.pinned { background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.3) 0 3px, transparent 3px 7px); }
 .tl-lane-problem .tl-lane-name { color: var(--signal); }
 .tl-block.problem { background: var(--signal); color: #fff; cursor: grab; }
-.tl-lane .tl-track.drag-over { background-color: var(--accent-soft); }
+.tl-lane .tl-track.drag-over { background-color: #f3f1ec; }
+
+/* Skyggen, der viser hvor et trukket hold lander. Rød = ingen plads. */
+.tl-ghost {
+  position: absolute; top: 8px; bottom: 8px; z-index: 6; pointer-events: none;
+  display: flex; align-items: center; justify-content: center; padding: 0 6px;
+  border: 3px solid var(--ok); border-radius: 8px; background: rgba(215, 238, 223, 0.92);
+  color: #1f5c38; font-size: 13px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums;
+  box-shadow: 0 6px 14px rgba(29, 35, 33, 0.25);
+}
+.tl-ghost.bad { border-color: var(--signal); background: rgba(253, 232, 233, 0.95); color: #9c1d24; overflow: visible; }
 
 .hall-rows { list-style: none; margin: 0; padding: 0; }
 .hall-rows > li + li { border-top: 1px solid var(--line-soft); }

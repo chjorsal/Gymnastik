@@ -1122,6 +1122,20 @@ function moveOptions(r) {
   return { len, from, to, halls };
 }
 
+// Hvor et hold, der slippes med starttid start i en sal, lander: selve
+// tidspunktet, hvis der er plads, ellers nærmeste ledige start højst 20 min
+// væk (som serveren gør). null = ingen plads her.
+const SNAP_MIN = 20;
+function landingStart(fits, len, start) {
+  let best = null;
+  fits.forEach(([a, b]) => {
+    const c = Math.min(Math.max(start, a), b - len);
+    if (c < a) return;
+    if (Math.abs(c - start) <= SNAP_MIN && (best === null || Math.abs(c - start) < Math.abs(best - start))) best = c;
+  });
+  return best;
+}
+
 function placeAt(r, hal, startMin) {
   return update(apiJSON(`/api/rows/${encodeURIComponent(r.id)}/place`, "POST", { hal, start: fmtMinutes(startMin) }));
 }
@@ -1264,19 +1278,77 @@ function renderTimeline(teams) {
     tick.textContent = fmtMinutes(t);
     axisTrack.appendChild(tick);
   }
-  if (opts) {
+  axis.append(document.createElement("span"), axisTrack);
+  el.appendChild(axis);
+
+  const tracks = {};   // sal -> spor
+  const clampPx = (min) => Math.min(Math.max(px(min), 0), trackW);
+
+  // Tegner, hvor holdet r må varme op: tidsrummet, de ledige stykker (grønne)
+  // og hvornår det går på. Lægges oven på tidslinjen uden at tegne den forfra,
+  // så det også kan vises, mens man trækker et hold (en ny tegning ville
+  // afbryde trækket). Alt har klassen tl-ov, så det kan fjernes igen.
+  const paintOptions = (r, o) => {
+    const ov = (tag, cls) => {
+      const n = document.createElement(tag);
+      n.className = `tl-ov ${cls}`;
+      return n;
+    };
     const mark = (min, text, cls) => {
-      const m = document.createElement("span");
-      m.className = `tl-mark ${cls}`;
-      m.style.left = `${px(min)}px`;
+      const m = ov("span", `tl-mark ${cls}`);
+      m.style.left = `${clampPx(min)}px`;
       m.textContent = text;
       axisTrack.appendChild(m);
     };
-    mark(opts.from, `Tidligst ${fmtMinutes(opts.from)}`, "tl-mark-from");
-    mark(opts.to, `Færdig senest ${fmtMinutes(opts.to)} · går på ${fmtMinutes(sel.opvisningMin)}`, "tl-mark-to");
-  }
-  axis.append(document.createElement("span"), axisTrack);
-  el.appendChild(axis);
+    mark(o.from, `Tidligst ${fmtMinutes(o.from)}`, "tl-mark-from");
+    mark(o.to, `Færdig senest ${fmtMinutes(o.to)} · går på ${fmtMinutes(r.opvisningMin)}`, "tl-mark-to");
+    o.halls.forEach(({ hal, fits }) => {
+      const track = tracks[hal];
+      if (!track) return;
+      const band = ov("span", "tl-window");
+      band.style.left = `${clampPx(o.from)}px`;
+      band.style.width = `${Math.max(clampPx(o.to) - clampPx(o.from), 0)}px`;
+      track.appendChild(band);
+      fits.forEach(([a, b]) => {
+        const left = clampPx(a);
+        const width = clampPx(b) - left - 1;
+        if (width < 3) return;
+        const zone = ov("button", "tl-zone");
+        zone.type = "button";
+        zone.style.left = `${left}px`;
+        zone.style.width = `${width}px`;
+        zone.textContent = `${fmtMinutes(a)}–${fmtMinutes(b)}`;
+        zone.title = `Ledigt ${fmtMinutes(a)}–${fmtMinutes(b)}. Klik for at flytte ${r.hold} til ${hal} kl. ${fmtMinutes(a)}`;
+        zone.setAttribute("aria-label", zone.title);
+        zone.addEventListener("click", () => placeAt(r, hal, a));
+        track.appendChild(zone);
+      });
+      const on = ov("span", "tl-on");
+      on.style.left = `${clampPx(r.opvisningMin)}px`;
+      track.appendChild(on);
+    });
+  };
+  const clearOptions = () => el.querySelectorAll(".tl-ov, .tl-ghost").forEach((n) => n.remove());
+
+  // Mens et hold trækkes: en skygge viser, hvor det lander, og om der er plads.
+  const ghost = document.createElement("span");
+  ghost.className = "tl-ghost";
+  ghost.setAttribute("aria-hidden", "true");
+  const showGhost = (hal, track, x) => {
+    if (!dragGrab || !dragGrab.opts) return;
+    const { opts: o } = dragGrab;
+    const want = minuteAt(x) - Math.round(dragGrab.minutes);
+    const h = o.halls.find((c) => c.hal === hal);
+    const land = h && h.allowed ? landingStart(h.fits, o.len, want) : null;
+    const at = land ?? want;
+    ghost.classList.toggle("bad", land === null);
+    ghost.style.left = `${clampPx(at)}px`;
+    ghost.style.width = `${Math.max(clampPx(at + o.len) - clampPx(at) - 1, 3)}px`;
+    ghost.textContent = land === null
+      ? (h && !h.allowed ? "Ikke i denne sal" : "Ingen plads her")
+      : `${fmtMinutes(land)}–${fmtMinutes(land + o.len)}`;
+    if (ghost.parentNode !== track) track.appendChild(ghost);
+  };
 
   const addBlock = (track, { start, end, color, extraClass, title, onClick, dragId }) => {
     const left = px(start);
@@ -1301,9 +1373,26 @@ function renderTimeline(teams) {
       makeDragSource(block, dragId);
       // Hvor i blokken man greb: så lander blokkens forkant, ikke musen, på det nye tidspunkt.
       block.addEventListener("dragstart", (e) => {
-        dragGrab = { id: dragId, minutes: (e.offsetX / trackW) * span };
+        const row = STATE.rows.find((x) => x.id === dragId);
+        const o = row && row.opvisningMin !== null ? moveOptions(row) : null;
+        dragGrab = { id: dragId, minutes: (e.offsetX / trackW) * span, opts: o };
+        if (o) {
+          clearOptions();
+          paintOptions(row, o);
+        }
+        el.classList.add("is-dragging");
+        // Panelet under tidslinjen handler om det valgte hold: skjul det, hvis det er et andet.
+        if (dragId !== tlSelected) document.getElementById("tl-selection").classList.add("hidden");
       });
-      block.addEventListener("dragend", () => { dragGrab = null; });
+      block.addEventListener("dragend", () => {
+        dragGrab = null;
+        el.classList.remove("is-dragging");
+        clearOptions();
+        if (sel) {
+          paintOptions(sel, opts);
+          document.getElementById("tl-selection").classList.remove("hidden");
+        }
+      });
     }
     track.appendChild(block);
   };
@@ -1327,35 +1416,20 @@ function renderTimeline(teams) {
   STATE.warmupHalls.forEach((hal) => {
     const open = () => { activeWarmupHal = hal; setView("opvarmning"); };
     const track = lane(prioLabel(hal), open);
-    if (opts) {
-      // Tidsrummet holdet må varme op i, og de ledige stykker, der er lange nok.
-      const band = document.createElement("span");
-      band.className = "tl-window";
-      band.style.left = `${px(opts.from)}px`;
-      band.style.width = `${px(opts.to) - px(opts.from)}px`;
-      track.appendChild(band);
-      opts.halls.find((h) => h.hal === hal).fits.forEach(([a, b]) => {
-        const zone = document.createElement("button");
-        zone.type = "button";
-        zone.className = "tl-zone";
-        zone.style.left = `${px(a)}px`;
-        zone.style.width = `${Math.max(px(b) - px(a) - 1, 3)}px`;
-        zone.textContent = `Slip her · ${fmtMinutes(a)}–${fmtMinutes(b)}`;
-        zone.title = `Flyt ${sel.hold} til ${hal} kl. ${fmtMinutes(a)}`;
-        zone.setAttribute("aria-label", zone.title);
-        zone.addEventListener("click", () => placeAt(sel, hal, a));
-        track.appendChild(zone);
-      });
-      const on = document.createElement("span");
-      on.className = "tl-on";
-      on.style.left = `${px(sel.opvisningMin)}px`;
-      track.appendChild(on);
-    }
-    // Slip et hold uden plads her: opvarmningen starter hvor det slippes
-    // (rundet til 5 min). Serveren afviser, hvis der ikke er plads.
+    tracks[hal] = track;
+    track.addEventListener("dragover", (e) => {
+      if (!hasFiles(e)) showGhost(hal, track, e.clientX - track.getBoundingClientRect().left);
+    });
+    // Slip et hold her: opvarmningen starter, hvor det slippes. Serveren
+    // rykker det til nærmeste ledige minut, hvis det er tæt på, og afviser
+    // det, hvis der ikke er plads.
     makeDropTarget(track, (id, e) => {
-      const grab = dragGrab && dragGrab.id === id ? dragGrab.minutes : 0;
-      const start = fmtMinutes(minuteAt(e.clientX - track.getBoundingClientRect().left) - Math.round(grab));
+      const grab = dragGrab && dragGrab.id === id ? dragGrab : null;
+      const want = minuteAt(e.clientX - track.getBoundingClientRect().left) - Math.round(grab ? grab.minutes : 0);
+      // Samme sted, som skyggen viste (ellers det rå tidspunkt; serveren svarer, hvis der ikke er plads).
+      const h = grab && grab.opts ? grab.opts.halls.find((c) => c.hal === hal) : null;
+      const land = h && h.allowed ? landingStart(h.fits, grab.opts.len, want) : null;
+      const start = fmtMinutes(land ?? want);
       return update(apiJSON(`/api/rows/${encodeURIComponent(id)}/place`, "POST", { hal, start, snap: true }));
     });
     placed.filter((r) => r.opvarmningHalBeregnet === hal).forEach((r) => {
@@ -1388,6 +1462,7 @@ function renderTimeline(teams) {
     });
   }
 
+  if (opts) paintOptions(sel, opts);
   renderTimelineSelection(sel, opts);
 
   STATE.showHalls.forEach((h) => {
