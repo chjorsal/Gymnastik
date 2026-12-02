@@ -52,23 +52,27 @@ const Api = (() => {
       }
       return readJson(await send(url, init));
     },
-    async upload(files, hal) {
+    async upload(files, hal, opts = {}) {
       const fd = new FormData();
       files.forEach((f) => fd.append("files", f));
       if (hal) fd.append("show_hal", hal);
+      if (opts.replace) fd.append("replace", "true");
+      if (opts.savedOnly) fd.append("saved_only", "true");
       return readJson(await send("/api/upload", { method: "POST", body: fd }));
     },
-    async uploadToHalls(items) {
+    async uploadToHalls(items, opts = {}) {
       const fd = new FormData();
       items.forEach(({ file, hal }) => { fd.append("files", file); fd.append("halls", hal); });
+      if (opts.replace) fd.append("replace", "true");
       return readJson(await send("/api/upload-halls", { method: "POST", body: fd }));
     },
     async exportPlan(name) {
       window.location.href = `/api/export.xlsx?name=${encodeURIComponent(name || "")}`;
     },
     onExternalChange() {},
-    async savePlanFile() { throw new ApiError("Kun i browserudgaven.", 400); },
-    async openPlanFile() { throw new ApiError("Kun i browserudgaven.", 400); },
+    async openPlanFile() {
+      throw new ApiError("En gammel .json-plan kan kun åbnes på hjemmesiden. Åbn i stedet Excel-filen fra Hent planen.", 400);
+    },
     clearAllData() {},
   };
 
@@ -145,7 +149,7 @@ const Api = (() => {
       if (!storageWarned) {
         storageWarned = true;
         alert("Planen kan ikke gemmes i denne browser (fx i et privat vindue). "
-          + "Brug Gem plan under Haller, før du lukker siden.");
+          + "Tryk Hent planen, før du lukker siden. Excel-filen kan åbnes igen med Åbn plan.");
       }
     }
   }
@@ -170,6 +174,8 @@ const Api = (() => {
   function answer(resJson, save = true) {
     const res = JSON.parse(resJson);
     if (!res.ok) throw new ApiError(res.error, res.status);
+    const out = withUndo(res.payload);
+    if (res.opened) out.opened = res.opened;   // en gemt plan blev åbnet
     if (save) {
       const next = JSON.stringify(res.plan);
       if (next !== planJson) {
@@ -177,8 +183,9 @@ const Api = (() => {
         undoStack.splice(0, undoStack.length - MAX_HISTORY);
       }
       store(next);
+      out.canUndo = undoStack.length > 0;
     }
-    return withUndo(res.payload);
+    return out;
   }
 
   const browserT = {
@@ -231,14 +238,14 @@ const Api = (() => {
       }
       return answer(bridge.call(planJson, name, JSON.stringify(args)), name !== "payload");
     },
-    async upload(files, hal) {
+    async upload(files, hal, opts = {}) {
       const paths = await writeFiles(files);
-      return answer(bridge.upload_files(planJson, JSON.stringify(paths), hal || ""));
+      return answer(bridge.upload_files(planJson, JSON.stringify(paths), hal || "", !!opts.replace, !!opts.savedOnly));
     },
-    async uploadToHalls(items) {
+    async uploadToHalls(items, opts = {}) {
       const paths = await writeFiles(items.map((i) => i.file));
       const pairs = paths.map((path, i) => [path, items[i].hal]);
-      return answer(bridge.upload_files_to_halls(planJson, JSON.stringify(pairs)));
+      return answer(bridge.upload_files_to_halls(planJson, JSON.stringify(pairs), !!opts.replace));
     },
     async exportPlan(name) {
       const out = "/tmp/opvisning_med_opvarmning.xlsx";
@@ -249,10 +256,7 @@ const Api = (() => {
       download(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), filename);
     },
     onExternalChange(cb) { externalChange = cb; },
-    async savePlanFile() {
-      download(new Blob([planJson || JSON.stringify(JSON.parse(bridge.load("")).plan)], { type: "application/json" }),
-        "opvarmningsplan.json");
-    },
+    // Gamle planer gemt som .json, fra før planen kom med i Excel-filen.
     async openPlanFile(text) {
       const res = JSON.parse(bridge.import_plan(text));
       if (!res.ok) throw new ApiError(res.error, res.status);
@@ -274,11 +278,10 @@ const Api = (() => {
     planKey: PLAN_KEY,
     start: (onStatus) => transport.start(onStatus),
     request: (method, url, body) => transport.request(method, url, body),
-    upload: (files, hal) => transport.upload(files, hal),
-    uploadToHalls: (items) => transport.uploadToHalls(items),
+    upload: (files, hal, opts) => transport.upload(files, hal, opts),
+    uploadToHalls: (items, opts) => transport.uploadToHalls(items, opts),
     exportPlan: (name) => transport.exportPlan(name),
     onExternalChange: (cb) => transport.onExternalChange(cb),
-    savePlanFile: () => transport.savePlanFile(),
     openPlanFile: (text) => transport.openPlanFile(text),
     clearAllData: () => transport.clearAllData(),
   };

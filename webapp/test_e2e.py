@@ -207,7 +207,7 @@ def browser_only(browser, context, page, url, dialogs):
     bpage.press("#onb-warmup-form input", "Enter")
     bpage.wait_for_function("() => document.querySelectorAll('#onb-warmup-list li').length === 2")
     check("uden localStorage virker appen og siger det én gang",
-          len([d for d in bdialogs if "Gem plan" in d]) == 1, bdialogs)
+          len([d for d in bdialogs if "Hent planen" in d]) == 1, bdialogs)
     blocked.close()
 
     offline = browser.new_context()
@@ -232,16 +232,19 @@ def browser_only(browser, context, page, url, dialogs):
     page.wait_for_function("() => STATE.warmupHalls.includes('Varm X')")
 
     with page.expect_download() as dl:
-        page.click("#btn-save-plan")
-    check("Gem plan henter opvarmningsplan.json", dl.value.suggested_filename == "opvarmningsplan.json")
-    saved = Path(dl.value.path())
+        page.evaluate("() => Api.exportPlan('Gemt plan')")
+    check("Hent planen giver én Excel-fil", dl.value.suggested_filename == "Gemt plan.xlsx", dl.value.suggested_filename)
+    saved = Path(tempfile.mkdtemp()) / "Gemt plan.xlsx"
+    dl.value.save_as(saved)
+    old_json = saved.with_name("gammel.json")
+    old_json.write_text(page.evaluate("() => localStorage.getItem('opvarmning_plan_v1')"), encoding="utf-8")
 
     bad = saved.with_name("forkert.json")
     bad.write_text('{"raw_rows": "nej"}', encoding="utf-8")
     before = page.evaluate("() => JSON.stringify(STATE.warmupHalls)")
-    page.set_input_files("#plan-file-input", str(bad))
+    page.set_input_files("#open-file-input", str(bad))
     page.wait_for_timeout(500)
-    check("Åbn plan med ugyldig fil giver besked og ændrer intet",
+    check("Åbn plan med en ugyldig gammel .json giver besked og ændrer intet",
           any("ikke en gyldig plan" in d for d in dialogs) and page.evaluate("() => JSON.stringify(STATE.warmupHalls)") == before)
 
     page.click("#btn-clear-data")   # bekræftelsen accepteres af dialog-handleren
@@ -251,11 +254,88 @@ def browser_only(browser, context, page, url, dialogs):
           left == [] and page.evaluate("() => STATE.warmupHalls.length") == 0
           and page.evaluate("() => STATE.showHalls.map(h => h.name)") == ["Hal 1"], left)
 
-    page.click("#btn-halls")
-    page.wait_for_selector("#halls-panel.show")
-    page.set_input_files("#plan-file-input", str(saved))
+    page.click("#btn-open-welcome")
+    page.wait_for_selector("#open-dialog.show")
+    page.set_input_files("#open-file-input", str(saved))
     page.wait_for_function("() => STATE.warmupHalls.includes('Varm X')", timeout=10_000)
-    check("Åbn plan indlæser en gemt plan", True)
+    check("velkomstsiden åbner en gemt plan fra Excel-filen", page.is_visible("#open-notice")
+          and "Gemt plan.xlsx" in page.inner_text("#open-notice"), page.inner_text("#open-notice"))
+
+    page.evaluate("() => Api.clearAllData()")
+    page.reload()
+    page.wait_for_selector("#onboarding:not(.hidden)", timeout=120_000)
+    page.set_input_files("#open-file-input", str(old_json))
+    page.wait_for_function("() => STATE.warmupHalls.includes('Varm X')", timeout=10_000)
+    check("en gammel .json-plan kan stadig åbnes", True)
+
+
+def saved_plan_tests(page, tmp, dialogs):
+    """Hent planen giver én Excel-fil, som Åbn plan åbner igen (begge udgaver)."""
+    page.click("#brand-home")
+    rows = page.evaluate("() => STATE.rows.length")
+    page.click("#btn-export")
+    page.wait_for_selector("#export-dialog.show")
+    check("Hent-dialogen forklarer, at filen også er den gemte plan",
+          "Åbn plan" in page.inner_text("#export-dialog") and page.is_visible("#export-dialog details.dialog-more"))
+    page.fill("#export-name", "Gemt i test")
+    with page.expect_download() as dl:
+        page.press("#export-name", "Enter")
+    saved = Path(tmp) / "gemt-i-test.xlsx"
+    dl.value.save_as(saved)
+    api(page, "POST", "/api/rows/special", {"hal": page.evaluate("() => STATE.showHalls[0].name"), "type": "pause"})
+    refresh(page)
+    page.wait_for_function(f"() => STATE.rows.length === {rows + 1}")
+
+    n = len(dialogs)
+    page.click("#btn-open")
+    page.wait_for_selector("#open-dialog.show")
+    check("Åbn plan-dialogen forklarer, hvordan det virker",
+          "skjult kopi" in page.inner_text("#open-dialog") and page.locator("#open-dialog details").count() >= 3)
+    page.set_input_files("#open-file-input", str(saved))
+    page.wait_for_function(f"() => STATE.rows.length === {rows}", timeout=10_000)
+    check("Åbn plan spørger, før den nuværende plan erstattes",
+          any("erstatte" in d for d in dialogs[n:]), dialogs[n:])
+    notice = page.inner_text("#open-notice")
+    check("en besked siger, at planen er åbnet, og at Fortryd kan hente den gamle",
+          page.is_visible("#open-notice") and "gemt-i-test.xlsx" in notice
+          and "Fortryd" in notice, notice)
+    check("efter åbning vises overblikket", page.inner_text("#page-title").startswith("Planen er"))
+    page.click("#btn-undo")
+    page.wait_for_function(f"() => STATE.rows.length === {rows + 1}")
+    check("Fortryd efter Åbn plan giver den gamle plan tilbage", True)
+
+    import openpyxl
+    wb = openpyxl.load_workbook(saved)
+    wb[wb.sheetnames[0]]["A2"] = "Rettet i Excel"
+    edited = Path(tmp) / "rettet.xlsx"
+    wb.save(edited)
+    page.click("#btn-open")
+    page.wait_for_selector("#open-dialog.show")
+    page.set_input_files("#open-file-input", str(edited))
+    page.wait_for_function(f"() => STATE.rows.length === {rows}", timeout=10_000)
+    page.wait_for_selector("#open-notice.warn")
+    check("en fil rettet i Excel giver en gul advarsel",
+          "rettet i Excel" in page.inner_text("#open-notice"), page.inner_text("#open-notice"))
+    page.click("#open-notice .open-notice-close")
+    check("beskeden kan lukkes", page.is_hidden("#open-notice"))
+
+    teams = Path(tmp) / "holdliste.xlsx"
+    teams.write_bytes(excel_bytes(["Ikke en plan"]))
+    n = len(dialogs)
+    page.click("#btn-open")
+    page.wait_for_selector("#open-dialog.show")
+    page.set_input_files("#open-file-input", str(teams))
+    page.wait_for_timeout(800)
+    check("Åbn plan med en holdliste siger, at Indlæs Excel-fil skal bruges, og ændrer intet",
+          any("Indlæs Excel-fil" in d for d in dialogs[n:])
+          and page.evaluate("() => STATE.rows.every(r => r.hold !== 'Ikke en plan')"), dialogs[n:])
+
+    page.click("#btn-help")
+    page.wait_for_selector("#help-panel.show")
+    check("hjælpen forklarer, hvordan man åbner en plan igen",
+          "Hvordan åbner jeg en plan igen?" in page.inner_text("#help-panel"))
+    page.click("#help-panel .btn-close")
+    page.wait_for_selector("#help-panel.show", state="detached")
 
 
 def refresh(page):
@@ -882,6 +962,7 @@ def run(mode):
             comment_tests(page, tmp)
             new_look_tests(page, tmp)
             drop_tests(page, tmp, dialogs)
+            saved_plan_tests(page, tmp, dialogs)
             if mode == "server":
                 check("data-sektionen er skjult i serverudgaven", page.is_hidden("#data-section"))
             check("ingen JavaScript-fejl", not errors, errors)

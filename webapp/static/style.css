@@ -601,3 +601,27 @@ tr.selected > td { background: var(--accent-soft) !important; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+
+/* ---------- Gem og åbn planen ---------- */
+.info-box .btn { margin-top: 12px; display: inline-flex; align-items: center; gap: 8px; }
+.info-box p.info-small { font-size: 14px; color: var(--muted); }
+.topbar-actions .js-open-plan { display: inline-flex; align-items: center; gap: 6px; }
+
+/* Besked efter en gemt plan er åbnet. Gul, hvis filen er rettet i Excel. */
+.open-notice {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  margin: 0 0 20px; padding: 14px 16px 14px 20px;
+  background: var(--accent-soft); border: 1px solid #b9d6ca; border-radius: var(--radius-sm);
+}
+.open-notice strong { font-size: 16px; }
+.open-notice p { margin: 4px 0 0; color: #3f4542; font-size: 16px; }
+.open-notice.warn { background: var(--sun-soft); border-color: var(--sun-line); }
+.open-notice.warn strong { color: var(--sun-ink); }
+
+/* Forklaringer i dialogerne: samme fold-ud-spørgsmål som i Hjælp. */
+.dialog-note { margin: 14px 0 0; color: #3f4542; font-size: 15px; }
+.dialog-more { margin-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+details.dialog-more, .dialog-more details { border: 1px solid var(--card-line); border-radius: 12px; background: #faf9f5; }
+.dialog-more summary { min-height: 48px; padding: 12px 16px; font-weight: 700; cursor: pointer; }
+details.dialog-more > :not(summary), .dialog-more details > :not(summary) { margin: 0; padding: 0 16px 14px; color: #3f4542; font-size: 15px; }
+details.dialog-more ul { padding-left: 36px; display: flex; flex-direction: column; gap: 6px; }

@@ -72,14 +72,17 @@ def run_action(fn, *args, **kwargs):
     returneres; ved ActionError returneres fejlen uden at gemme."""
     before = copy.deepcopy(STATE)
     try:
-        fn(STATE, *args, **kwargs)
+        opened = fn(STATE, *args, **kwargs)
     except actions.ActionError as e:
         return JSONResponse({"error": e.message}, status_code=e.status)
     if STATE != before:
         HISTORY.append(before)
         del HISTORY[:-MAX_HISTORY]
     save_state()
-    return view()
+    result = view()
+    if isinstance(opened, dict):   # en gemt plan blev åbnet (upload)
+        result["opened"] = opened
+    return result
 
 
 app = FastAPI(title="Stævneplanlægger")
@@ -206,20 +209,22 @@ def undo():
 
 
 @app.post("/api/upload")
-async def upload(files: List[UploadFile] = File(...), show_hal: Optional[str] = Form(None)):
+async def upload(files: List[UploadFile] = File(...), show_hal: Optional[str] = Form(None),
+                 replace: bool = Form(False), saved_only: bool = Form(False)):
     data = [(f.filename, await f.read()) for f in files]
-    return run_action(actions.upload, data, show_hal)
+    return run_action(actions.upload, data, show_hal, replace, saved_only)
 
 
 @app.post("/api/upload-halls")
-async def upload_halls(files: List[UploadFile] = File(...), halls: List[str] = Form(...)):
+async def upload_halls(files: List[UploadFile] = File(...), halls: List[str] = Form(...),
+                       replace: bool = Form(False)):
     """Filer til flere haller på én gang: halls[i] er hallen for files[i]."""
     if len(files) != len(halls):
         return JSONResponse({"error": "Hver fil skal have en opvisningshal"}, status_code=400)
     groups = {}
     for f, hal in zip(files, halls):
         groups.setdefault(hal, []).append((f.filename, await f.read()))
-    return run_action(actions.upload_to_halls, list(groups.items()))
+    return run_action(actions.upload_to_halls, list(groups.items()), replace)
 
 
 @app.patch("/api/rows/{row_id}")

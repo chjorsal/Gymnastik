@@ -6,7 +6,7 @@
 <title>Stævneplanlægger</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="vendor/bootstrap.min.css">
-<link rel="stylesheet" href="style.css?v=57">
+<link rel="stylesheet" href="style.css?v=58">
 </head>
 <body>
 <div id="boot" class="boot hidden" role="status" aria-live="polite">
@@ -44,7 +44,11 @@
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7"/><path d="M12 17h.01"/></svg>
           Hjælp
         </button>
-        <button id="btn-export" type="button" class="btn btn-primary" title="Hent planen som Excel-fil">
+        <button id="btn-open" type="button" class="btn btn-outline-secondary js-open-plan" title="Åbn en plan, du har hentet før eller fået tilsendt">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+          Åbn plan
+        </button>
+        <button id="btn-export" type="button" class="btn btn-primary" title="Hent planen som Excel-fil. Filen kan åbnes igen med Åbn plan.">
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           Hent planen
         </button>
@@ -84,6 +88,8 @@
         </button>
       </div>
     </header>
+
+    <div id="open-notice" class="open-notice hidden" role="status" aria-live="polite"></div>
 
     <!-- ----- Oversigt ----- -->
     <section id="oversigt-view" class="view">
@@ -144,8 +150,13 @@
             <p>Du kan starte med en Excel-fil med holdene eller skrive holdene ind selv.</p>
           </section>
           <section class="info-box">
-            <h2>Dine data</h2>
-            <p>Planen bliver kun gemt her på computeren. Den sendes ikke til nogen. Gem en kopi under <strong>Haller og data</strong> undervejs.</p>
+            <h2>Har du fået en plan tilsendt?</h2>
+            <p>En plan, der er hentet med <strong>Hent planen</strong>, kan åbnes igen her. Det gælder også en Excel-fil, som en anden har sendt dig.</p>
+            <button id="btn-open-welcome" type="button" class="btn btn-outline-primary js-open-plan">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+              Åbn gemt plan
+            </button>
+            <p class="info-small">Planen gemmes kun her på computeren og sendes ikke til nogen.</p>
           </section>
         </aside>
       </div>
@@ -180,7 +191,7 @@
           <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6"/><path d="M10 21h4"/><path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>
           <div>
             <h2>Næste skridt</h2>
-            <p>Når alle hold har en opvarmning, trykker du <strong>Hent planen</strong> øverst og får planen som Excel-fil.</p>
+            <p>Når alle hold har en opvarmning, trykker du <strong>Hent planen</strong> øverst og får planen som Excel-fil. Filen kan åbnes igen med <strong>Åbn plan</strong>.</p>
           </div>
         </section>
       </div>
@@ -348,12 +359,9 @@
     </div>
 
     <div id="data-section" class="hall-group data-section hidden">
-      <h3 class="hall-group-title">Gem og åbn planen</h3>
-      <p class="hall-group-text">Planen gemmes kun i denne browser. Den sendes ikke til nogen. Tryk <strong>Gem plan</strong> for at få en kopi, du kan lægge i fx OneDrive. Skriv ikke personnavne i Excel-filen.</p>
+      <h3 class="hall-group-title">Data i denne browser</h3>
+      <p class="hall-group-text">Planen gemmes kun i denne browser. Den sendes ikke til nogen. Tryk <strong>Hent planen</strong> for at få en kopi som Excel-fil, du kan lægge i fx OneDrive. Den kan åbnes igen med <strong>Åbn plan</strong>. Skriv ikke personnavne i Excel-filen.</p>
       <div class="data-actions">
-        <button id="btn-save-plan" type="button" class="btn btn-sm btn-outline-secondary">Gem plan</button>
-        <button id="btn-open-plan" type="button" class="btn btn-sm btn-outline-secondary">Åbn plan</button>
-        <input type="file" id="plan-file-input" accept=".json,application/json" class="visually-hidden" tabindex="-1">
         <button id="btn-clear-data" type="button" class="btn btn-sm btn-outline-danger">Slet alle data</button>
       </div>
     </div>
@@ -404,7 +412,9 @@
 
     <section class="help-group">
       <h3 class="help-group-title">Ofte stillede spørgsmål</h3>
-      <details><summary>Hvor er min plan gemt?</summary><p>Kun her på computeren. Tryk <strong>Gem plan</strong> under <strong>Haller og data</strong> for at få en fil, du kan lægge i OneDrive eller sende videre.</p></details>
+      <details><summary>Hvor er min plan gemt?</summary><p>Kun her på computeren. Tryk <strong>Hent planen</strong> for at få en kopi som Excel-fil. Den kan du lægge i OneDrive eller sende videre.</p></details>
+      <details><summary>Hvordan åbner jeg en plan igen?</summary><p>Tryk <strong>Åbn plan</strong> øverst, og vælg Excel-filen fra <strong>Hent planen</strong>. Planen kommer tilbage præcis, som den var. Det virker også med en fil, en anden har sendt dig.</p></details>
+      <details><summary>Jeg har rettet i Excel-filen. Kommer det med?</summary><p>Nej. Når filen åbnes igen, kommer planen tilbage, som den var, da den blev hentet. Lav rettelserne her i planlæggeren, og hent planen igen.</p></details>
       <details><summary>Kan jeg fortryde?</summary><p>Ja. Tryk <strong>Fortryd</strong> øverst på siden, eller tryk Ctrl + Z på tastaturet. Du kan fortryde flere gange i træk.</p></details>
       <details><summary>Hvordan får jeg planen ud som Excel?</summary><p>Tryk <strong>Hent planen</strong> øverst. Skriv et filnavn, og tryk <strong>Hent</strong>.</p></details>
     </section>
@@ -439,7 +449,7 @@
   <div class="modal-dialog modal-dialog-centered">
     <form id="export-form" class="modal-content">
       <div class="modal-header">
-        <h2 id="export-title" class="modal-title">Hent opvarmningsplanen</h2>
+        <h2 id="export-title" class="modal-title">Hent planen</h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Luk"></button>
       </div>
       <div class="modal-body">
@@ -448,6 +458,16 @@
           <input type="text" id="export-name" class="form-control" maxlength="100" autocomplete="off" spellcheck="false">
           <span class="input-group-text">.xlsx</span>
         </div>
+        <p class="dialog-note">Filen er også din gemte plan. Du kan åbne den igen med <strong>Åbn plan</strong>, og du kan sende den til en anden, der skal arbejde videre.</p>
+        <details class="dialog-more">
+          <summary>Hvordan virker det?</summary>
+          <ul>
+            <li>I Excel ser du programmet og opvarmningen, klar til at dele.</li>
+            <li>Filen gemmer også en skjult kopi af hele planen: haller, starttider, rækkefølge og opvarmning.</li>
+            <li>Når filen åbnes med <strong>Åbn plan</strong>, kommer planen tilbage præcis, som den var.</li>
+            <li>Ret ikke i filen i Excel, hvis du vil arbejde videre her. Rettelser i Excel kommer ikke med.</li>
+          </ul>
+        </details>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Annullér</button>
@@ -460,9 +480,38 @@
   </div>
 </div>
 
+<!-- ===== Åbn en gemt plan ===== -->
+<div class="modal" id="open-dialog" tabindex="-1" aria-labelledby="open-title" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 id="open-title" class="modal-title">Åbn en gemt plan</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Luk"></button>
+      </div>
+      <div class="modal-body">
+        <p>Vælg Excel-filen, du har hentet med <strong>Hent planen</strong>, eller som en anden har sendt dig. Planen kommer tilbage præcis, som den var.</p>
+        <div class="dialog-more">
+          <details open><summary>Hvordan virker det?</summary><p>Når du trykker <strong>Hent planen</strong>, gemmer Excel-filen også en skjult kopi af hele planen. Det er den, der åbnes her. Du kan altså nøjes med at gemme Excel-filen.</p></details>
+          <details><summary>Hvad sker der med den plan, jeg arbejder på nu?</summary><p>Den bliver erstattet af planen fra filen. Du bliver spurgt først. Fortryder du? Tryk <strong>Fortryd</strong> eller Ctrl + Z, så kommer den tilbage.</p></details>
+          <details><summary>Jeg har rettet i filen i Excel</summary><p>Rettelser i Excel kommer ikke med. Planen åbnes, som den var, da den blev hentet, og du får besked. Lav rettelserne her i stedet.</p></details>
+          <details><summary>Det er en liste med hold</summary><p>Brug <strong>Indlæs Excel-fil</strong> i stedet. <strong>Åbn plan</strong> åbner kun planer, der er hentet fra Stævneplanlægger.</p></details>
+        </div>
+        <input type="file" id="open-file-input" accept=".xlsx,.json" class="visually-hidden" tabindex="-1">
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Annullér</button>
+        <button id="btn-open-choose" type="button" class="btn btn-primary">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+          Vælg fil
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <script src="vendor/bootstrap.bundle.min.js"></script>
 <script src="config.js"></script>
-<script src="api.js?v=16"></script>
-<script src="app.js?v=63"></script>
+<script src="api.js?v=17"></script>
+<script src="app.js?v=64"></script>
 </body>
 </html>
