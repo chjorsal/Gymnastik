@@ -28,7 +28,7 @@ let uploadTarget = null;
 let fileHandler = null;
 let dragGrab = null;   // { id, minutes }: hvor i en tidslinjeblok man greb, mens den trækkes
 // Kom i gang: filer lagt klar pr. opvisningshal, indlæses samlet med
-// "Lav opvarmningsplan". Kun i hukommelsen — forsvinder ved genindlæsning.
+// "Lav opvisningsplan". Kun i hukommelsen — forsvinder ved genindlæsning.
 const pendingFiles = new Map();
 
 // ---------- Ikoner ----------
@@ -226,15 +226,21 @@ async function init() {
     handler(fileInput.files, uploadTarget);
   });
   document.getElementById("btn-make-plan").addEventListener("click", onMakePlan);
-  const eftInput = document.getElementById("eft-input");
-  document.getElementById("btn-efterskoler").addEventListener("click", () => eftInput.click());
-  eftInput.addEventListener("change", () => onEfterskoleFile(eftInput));
-  document.getElementById("eft-day").addEventListener("change", (e) => {
-    if (e.target.value) update(apiJSON("/api/efterskoler/day", "POST", { day: e.target.value }));
+  document.getElementById("save-status").textContent =
+    Api.mode === "browser" ? "Gemmes i denne browser" : "Gemmes automatisk";
+  document.getElementById("btn-undo").addEventListener("click", onUndo);
+  // Ctrl+Z fortryder i planen — men ikke mens man skriver i et felt, hvor
+  // Ctrl+Z skal fortryde det, man har skrevet.
+  document.addEventListener("keydown", (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z") return;
+    if (e.target.closest && e.target.closest("input, textarea, select, [contenteditable]")) return;
+    e.preventDefault();
+    onUndo();
   });
-  document.getElementById("eft-remove").addEventListener("click", confirmAndRun(
-    "Fjern efterskolelisten? Efterskoler, der allerede har fået en plads, bliver stående.",
-    () => apiJSON("/api/efterskoler", "DELETE")));
+  document.getElementById("btn-manual-teams").addEventListener("click", () => {
+    if (STATE.showHalls.length) openProgram(STATE.showHalls[0].name);
+  });
+  document.getElementById("help-panel").addEventListener("show.bs.offcanvas", renderHelp);
   document.querySelectorAll("#btn-upload, .js-upload").forEach((btn) => {
     btn.addEventListener("click", () => chooseFiles(defaultUploadHal()));
   });
@@ -328,7 +334,7 @@ function excelOnly(files) {
   return xlsx;
 }
 
-// Kom i gang: læg filerne klar under hallen (indlæses først ved "Lav opvarmningsplan").
+// Kom i gang: læg filerne klar under hallen (indlæses først ved "Lav opvisningsplan").
 function stageFiles(files, hal) {
   // Læs filerne, før filvælgeren tømmes — dens liste er "levende".
   const xlsx = excelOnly(files);
@@ -389,132 +395,6 @@ async function uploadFiles(files, hal) {
   render();
 }
 
-// ---------- Efterskolelisten ----------
-
-async function onEfterskoleFile(input) {
-  const [file] = excelOnly(input.files);
-  input.value = "";
-  if (!file) return;
-  await update(handle(Api.uploadEfterskoler(file)));
-}
-
-function wishText(wish) {
-  return wish ? `${wish} kl. 13` : "før eller efter kl. 13";
-}
-
-// Efterskoler fra listen, der endnu ikke har fået en plads.
-function freeSchools() {
-  const e = STATE.efterskoler;
-  return e && e.day ? e.schools.filter((s) => !s.rowId) : [];
-}
-
-function renderEfterskolePanel() {
-  const e = STATE.efterskoler;
-  const panel = document.getElementById("eft-panel");
-  panel.classList.toggle("hidden", !e);
-  if (!e) return;
-  const daySelect = document.getElementById("eft-day");
-  daySelect.replaceChildren(...[["", "Vælg dag …"], ...e.days.map((d) => [d, d])].map(([value, text]) => {
-    const o = document.createElement("option");
-    o.value = value;
-    o.textContent = text;
-    o.selected = value === (e.day || "");
-    o.disabled = value === "";
-    return o;
-  }));
-  daySelect.classList.toggle("hidden", e.days.length < 2 && !!e.day);
-  document.getElementById("eft-file").textContent = e.day && e.days.length < 2 ? e.day : "";
-  const free = freeSchools();
-  const places = STATE.rows.filter((r) => r.placeholder && !r.efterskole).length;
-  document.getElementById("eft-note").textContent = !e.day
-    ? "Vælg, hvilken dag planen er for."
-    : free.length
-      ? `${plural(free.length, "efterskole mangler", "efterskoler mangler")} en plads. Vælg dem i programmet ved pladserne "EFTERSKOLE …"` +
-        (places ? ` (${plural(places, "ledig plads", "ledige pladser")}).` : " — der er ingen ledige pladser.")
-      : "Alle efterskoler på listen har fået en plads.";
-  document.getElementById("eft-list").replaceChildren(...free.map((s) => {
-    const li = document.createElement("li");
-    li.className = "eft-chip";
-    const name = document.createElement("strong");
-    name.textContent = s.name;
-    const meta = document.createElement("span");
-    meta.className = "eft-wish";
-    meta.textContent = [s.antal ? `${s.antal} pers.` : null, wishText(s.wish)].filter(Boolean).join(" · ");
-    li.append(name, meta);
-    const comment = buildCommentButton({ hold: s.name, kommentar: s.comment, opvisningHal: `Ønsker ${wishText(s.wish)}` });
-    if (comment) li.appendChild(comment);
-    return li;
-  }));
-}
-
-// Under en plads "EFTERSKOLE 3": vælg en efterskole, hvis ønske passer med
-// pladsens tid. Under en efterskole: ønsket og en knap til at gøre den til
-// en tom plads igen. null hvis rækken ingen af delene er.
-function buildEfterskoleControl(row) {
-  if (row.efterskole) {
-    const note = document.createElement("div");
-    note.className = "eft-badge";
-    const undo = document.createElement("button");
-    undo.type = "button";
-    undo.className = "pin-release";
-    undo.textContent = "fjern";
-    undo.title = "Gør pladsen tom igen, så en anden efterskole kan få den";
-    undo.addEventListener("click", () => update(apiJSON(`/api/rows/${row.id}/efterskole`, "DELETE")));
-    const antal = row.antal ? `${row.antal} pers. · ` : "";
-    const wish = row.wishOverride ? `ønskede ${wishText(row.wish)} (tilsidesat) ·` : `ønsker ${wishText(row.wish)} ·`;
-    note.append(document.createTextNode(`${antal}${wish}`), undo);
-    if (row.wishOverride) {
-      const back = document.createElement("button");
-      back.type = "button";
-      back.className = "pin-release";
-      back.textContent = "brug ønsket igen";
-      back.title = "Vis igen en advarsel, hvis efterskolen ikke går på, når den ønsker";
-      back.addEventListener("click", () => setWishOverride(row.id, false));
-      note.append(document.createTextNode("·"), back);
-    }
-    return note;
-  }
-  if (!row.placeholder || !STATE.efterskoler || !STATE.efterskoler.day) return null;
-  const side = row.opvisningMin == null ? null : (row.opvisningMin >= 13 * 60 ? "efter" : "før");
-  const free = freeSchools();
-  const fits = free.filter((s) => !s.wish || s.wish === side);
-  const others = free.filter((s) => !fits.includes(s));
-  const select = document.createElement("select");
-  select.className = "form-select form-select-sm eft-select";
-  select.setAttribute("aria-label", `Vælg efterskole til ${row.hold}`);
-  const first = document.createElement("option");
-  first.value = "";
-  first.textContent = fits.length ? "Vælg efterskole …" : `Ingen ledige efterskoler ønsker kl. ${row.opvisningTid || "—"}`;
-  select.appendChild(first);
-  const option = (s) => {
-    const o = document.createElement("option");
-    o.value = s.name;
-    o.textContent = `${s.name}${s.antal ? ` (${s.antal})` : ""}${s.wish ? "" : " · før/efter"}${s.comment ? " 💬" : ""}`;
-    return o;
-  };
-  fits.forEach((s) => select.appendChild(option(s)));
-  // Kan programmet ikke gå op, kan en efterskole sættes på den "forkerte"
-  // side af kl. 13 alligevel — efter et ekstra ja.
-  if (others.length) {
-    const group = document.createElement("optgroup");
-    group.label = "Ønsker ikke denne tid (tilsidesæt ønsket)";
-    others.forEach((s) => group.appendChild(option(s)));
-    select.appendChild(group);
-  }
-  select.disabled = !free.length;
-  select.addEventListener("change", () => {
-    const school = free.find((s) => s.name === select.value);
-    if (!school) return;
-    const override = !fits.includes(school);
-    if (override && !confirm(`${school.name} ønsker at gå på ${wishText(school.wish)}, men pladsen er kl. ${row.opvisningTid}.\n\nSæt den her alligevel?`)) {
-      select.value = "";
-      return;
-    }
-    update(apiJSON(`/api/rows/${row.id}/efterskole`, "POST", { name: school.name, override }));
-  });
-  return select;
-}
-
 async function onOpenPlan(input) {
   const file = input.files[0];
   input.value = "";
@@ -558,6 +438,47 @@ async function onAddTeam() {
 async function onAddSpecial(type) {
   if (!activeHal) return;
   await update(apiJSON("/api/rows/special", "POST", { hal: activeHal, type }));
+}
+
+// ---------- Fortryd ----------
+
+let undoing = false;
+
+async function onUndo() {
+  if (undoing || !STATE.canUndo) return;
+  undoing = true;
+  try {
+    STATE = await apiJSON("/api/undo", "POST", {});
+    if (!STATE.showHalls.some((h) => h.name === activeHal)) {
+      selectHal(STATE.showHalls.length ? STATE.showHalls[0].name : null);
+    }
+    clearSelection();
+    tlSelected = null;
+    await settle();
+    render();
+  } finally {
+    undoing = false;
+  }
+}
+
+// ---------- Hjælp ----------
+
+const HELP_WHERE = {
+  start: "Velkommen", oversigt: "Overblik", program: "Program", opvarmning: "Opvarmning",
+};
+
+function helpKey() {
+  const teams = STATE.rows.some((r) => r.needsWarmup);
+  return currentView === "oversigt" && !teams ? "start" : currentView;
+}
+
+// Hjælpen viser spørgsmålene til den side, man står på.
+function renderHelp() {
+  const key = helpKey();
+  document.getElementById("help-where").textContent = `Du er på: ${HELP_WHERE[key]}`;
+  document.querySelectorAll("#help-panel [data-help]").forEach((el) => {
+    el.classList.toggle("hidden", el.dataset.help !== key);
+  });
 }
 
 // ---------- Hent Excel-plan ----------
@@ -677,6 +598,10 @@ function renderNav() {
     if (active) btn.setAttribute("aria-current", "page");
     else btn.removeAttribute("aria-current");
   });
+  // Første gang (ingen hold endnu) er der kun én side: Velkommen.
+  const starting = currentView === "oversigt" && !STATE.rows.some((r) => r.needsWarmup);
+  document.getElementById("topnav").classList.toggle("hidden", starting);
+  document.getElementById("btn-undo").disabled = !STATE.canUndo;
   const count = unplacedRows().length;
   const badge = document.getElementById("problem-count");
   badge.textContent = count;
@@ -696,20 +621,26 @@ function renderPageHead() {
   document.getElementById("btn-export").classList.toggle("hidden", !teams);
 
   if (currentView === "oversigt") {
+    const missing = unplacedRows().length;
     if (!teams) {
-      title.textContent = "Kom i gang";
-      sub.textContent = "Tre trin, så er opvarmningsplanen klar.";
+      title.textContent = "Velkommen! Lad os lave en opvisningsplan";
+      sub.textContent = "Det tager tre trin. Du kan altid gå tilbage og rette. Alt bliver gemt, mens du arbejder.";
+    } else if (missing) {
+      title.textContent = "Planen er næsten klar";
+      sub.textContent = `${teams - missing} af ${plural(teams, "hold", "hold")} har fået en opvarmning. `
+        + `${plural(missing, "hold mangler", "hold mangler")} plads. Tryk på Find løsning, så prøver planlæggeren at gøre plads.`;
     } else {
-      title.textContent = "Oversigt";
-      sub.textContent = `${plural(teams, "hold", "hold")} i ${plural(STATE.showHalls.length, "opvisningshal", "opvisningshaller")}, `
-        + `fordelt på ${plural(STATE.warmupHalls.length, "opvarmningshal", "opvarmningshaller")}.`;
+      title.textContent = "Planen er klar";
+      sub.textContent = `${teams === 1 ? "Holdet" : `Alle ${teams} hold`} har fået en opvarmning. `
+        + "Tryk Hent planen øverst for at få planen som Excel-fil.";
     }
   } else if (currentView === "program") {
-    title.textContent = "Program";
-    sub.textContent = "";
+    title.textContent = "Programmet";
+    sub.textContent = "Her er rækkefølgen, som holdene optræder i. Træk i håndtaget til venstre for at flytte et hold. "
+      + "Tiderne regnes ud af sig selv.";
   } else {
     title.textContent = "Opvarmning";
-    sub.textContent = "";
+    sub.textContent = "Her retter du hvert holds opvarmning: starttid, minutter og sal.";
   }
 }
 
@@ -786,7 +717,7 @@ function showHallItem(hal, index, where) {
   li.appendChild(row);
   if (where === "onb") {
     // Kom i gang: filerne lægges klar her og indlæses først ved "Lav
-    // opvarmningsplan", så man kan nå at lægge filer i alle hallerne.
+    // opvisningsplan", så man kan nå at lægge filer i alle hallerne.
     const staged = pendingFiles.get(hal.name) || [];
     staged.forEach((f) => li.appendChild(stagedFileChip(hal.name, f)));
     const drop = document.createElement("button");
@@ -795,7 +726,7 @@ function showHallItem(hal, index, where) {
     const choose = document.createElement("strong");
     choose.textContent = "vælg fil";
     drop.append(icon("file"),
-      document.createTextNode(staged.length ? "Læg en fil mere hertil eller " : "Træk Excel-filen hertil eller "), choose);
+      document.createTextNode(staged.length ? "Læg en fil mere hertil eller " : "Træk Excel-filen med holdene herind eller "), choose);
     drop.addEventListener("click", () => chooseFiles(hal.name, stageFiles));
     li.appendChild(drop);
     makeFileDropTarget(li, hal.name, stageFiles);
@@ -842,6 +773,11 @@ function halColor(name) {
   return `var(--hal-${(i < 0 ? 0 : i) % 5})`;
 }
 
+// Hal nr. 2 har en lys farve (orange), så teksten på den skal være mørk.
+function halInkDark(name) {
+  return STATE.showHalls.findIndex((h) => h.name === name) % 5 === 1;
+}
+
 function renderOverview() {
   const teams = STATE.rows.filter((r) => r.needsWarmup);
   const onboarding = document.getElementById("onboarding");
@@ -872,6 +808,14 @@ function renderOnboarding() {
   const make = document.getElementById("btn-make-plan");
   make.disabled = staged === 0;
   make.title = staged ? "" : "Læg mindst én Excel-fil klar under en opvisningshal først";
+  const without = STATE.showHalls.filter((h) => !(pendingFiles.get(h.name) || []).length).map((h) => h.name);
+  document.getElementById("make-plan-hint").textContent = !STATE.showHalls.length
+    ? "Mangler: en hal, hvor holdene optræder."
+    : !staged
+      ? `Mangler: Excel-filen til ${without.join(" eller ")}.`
+      : !STATE.warmupHalls.length
+        ? "Klar. Tip: tilføj en sal til opvarmning i trin 1 først, ellers får holdene ingen opvarmning."
+        : `Klar: ${plural(staged, "fil", "filer")} ligger klar. Tryk Lav opvisningsplan.`;
   const current = steps.find(([, done]) => !done);
   steps.forEach(([id, done]) => {
     const el = document.getElementById(id);
@@ -1069,7 +1013,117 @@ function renderSolveResult() {
   box.appendChild(actionsEl);
 }
 
-const TL_LABEL_W = 110;   // bredde på hal-navnene til venstre (px)
+// Holdet, der er valgt i tidslinjen (id), så man kan se, hvor det kan flyttes hen.
+let tlSelected = null;
+
+const TL_LABEL_W = 150;   // bredde på hal-navnene til venstre (px)
+
+// Samme regler som motoren: opvarmningen starter tidligst 45 min før holdet
+// går på og slutter senest 5 min før (tid til at gå over).
+const EARLIEST_BEFORE_MIN = 45;
+const WALK_MIN = 5;
+
+function warmMinutes(r) {
+  return r.opvarmningMinOverride ?? r.opvarmningMinDefault;
+}
+
+// Hvor holdet r kan varme op: tidsrummet og de ledige stykker i hver sal,
+// der er lange nok. Efterskoler kun i efterskolernes sal (stjernen).
+function moveOptions(r) {
+  const len = warmMinutes(r);
+  const from = r.opvisningMin - EARLIEST_BEFORE_MIN;
+  const to = r.opvisningMin - WALK_MIN;
+  const halls = STATE.warmupHalls.map((hal) => {
+    const allowed = r.holdtype !== "efterskole" || hal === STATE.priorityHall;
+    const busy = STATE.rows
+      .filter((o) => o.id !== r.id && o.status === "OK" && o.opvarmningHalBeregnet === hal && o.opvarmningStart)
+      .map((o) => [o.opvarmningStartMin, o.opvarmningSlutMin])
+      .sort((a, b) => a[0] - b[0]);
+    const free = [];
+    let cur = from;
+    busy.forEach(([a, b]) => {
+      if (b <= cur || a >= to) return;
+      if (a > cur) free.push([cur, Math.min(a, to)]);
+      cur = Math.max(cur, b);
+    });
+    if (cur < to) free.push([cur, to]);
+    const fits = allowed ? free.filter(([a, b]) => b - a >= len) : [];
+    return { hal, allowed, fits };
+  });
+  return { len, from, to, halls };
+}
+
+function placeAt(r, hal, startMin) {
+  return update(apiJSON(`/api/rows/${encodeURIComponent(r.id)}/place`, "POST", { hal, start: fmtMinutes(startMin) }));
+}
+
+function selectInTimeline(id) {
+  tlSelected = tlSelected === id ? null : id;
+  render();
+}
+
+// Under tidslinjen: det valgte hold, og hvor det kan flyttes hen.
+function renderTimelineSelection(r, opts) {
+  const box = document.getElementById("tl-selection");
+  box.classList.toggle("hidden", !r);
+  if (!r) { box.replaceChildren(); return; }
+  const now = r.status === "OK" && r.opvarmningStart
+    ? `Varmer op i ${r.opvarmningHalBeregnet} kl. ${r.opvarmningStart}–${r.opvarmningSlut}`
+    : "Mangler plads til opvarmning";
+
+  const info = document.createElement("div");
+  info.className = "tl-sel-info";
+  const kicker = document.createElement("span");
+  kicker.className = "tl-sel-kicker";
+  kicker.textContent = "Valgt hold";
+  const name = document.createElement("strong");
+  name.className = "tl-sel-name";
+  name.textContent = r.hold;
+  const lines = [`Går på kl. ${r.opvisningTid} i ${r.opvisningHal}`, `${now} · ${opts.len} min`].map((t) => {
+    const el = document.createElement("span");
+    el.textContent = t;
+    return el;
+  });
+  const rule = document.createElement("p");
+  rule.className = "tl-sel-rule";
+  rule.textContent = `Opvarmningen må ligge mellem ${fmtMinutes(opts.from)} og ${fmtMinutes(opts.to)}: `
+    + `tidligst ${EARLIEST_BEFORE_MIN} min før og senest færdig ${WALK_MIN} min før holdet går på.`;
+  info.append(kicker, name, ...lines, rule, smallButton("Fravælg", "btn-outline-secondary", () => selectInTimeline(r.id)));
+
+  const list = document.createElement("ul");
+  list.className = "tl-sel-options";
+  list.setAttribute("aria-label", "Her kan holdet flyttes hen");
+  opts.halls.forEach(({ hal, allowed, fits }) => {
+    const li = document.createElement("li");
+    li.className = fits.length ? "ok" : "no";
+    const mark = document.createElement("span");
+    mark.className = "tl-sel-mark";
+    mark.setAttribute("aria-hidden", "true");
+    mark.textContent = fits.length ? "✓" : "✕";
+    const text = document.createElement("span");
+    text.className = "tl-sel-text";
+    const hallName = document.createElement("strong");
+    hallName.textContent = prioLabel(hal);
+    const detail = document.createElement("span");
+    const here = r.status === "OK" && r.opvarmningHalBeregnet === hal;
+    detail.textContent = !allowed
+      ? "Nej · efterskoler varmer kun op i salen med stjernen"
+      : !fits.length
+        ? `Nej · optaget hele tiden fra ${fmtMinutes(opts.from)} til ${fmtMinutes(opts.to)}`
+        : (here ? "Her nu · " : "") + fits.map(([a, b]) => (b - opts.len > a
+          ? `kan starte mellem ${fmtMinutes(a)} og ${fmtMinutes(b - opts.len)}`
+          : `kan kun starte kl. ${fmtMinutes(a)}`)).join(" · ");
+    text.append(hallName, detail);
+    li.append(mark, text);
+    const target = fits.map(([a]) => a).find((a) => !(here && a === r.opvarmningStartMin));
+    if (target !== undefined) {
+      li.appendChild(smallButton(`Flyt til ${here ? "" : `${hal} `}${fmtMinutes(target)}`, "btn-primary",
+        () => placeAt(r, hal, target)));
+    }
+    list.appendChild(li);
+  });
+  box.replaceChildren(info, list);
+}
 
 function renderTimeline(teams) {
   const el = document.getElementById("timeline");
@@ -1090,14 +1144,21 @@ function renderTimeline(teams) {
       return { row: r, start: end - warm, end };
     });
 
+  const sel = tlSelected ? teams.find((r) => r.id === tlSelected && r.opvisningMin !== null) : null;
+  if (!sel) tlSelected = null;
+  el.classList.toggle("has-selection", !!sel);
+
   if (!STATE.warmupHalls.length || (!placed.length && !missing.length)) {
     el.innerHTML = '<p class="text-body-secondary mb-0">Ingen hold har fået opvarmning endnu.</p>';
+    renderTimelineSelection(null);
     return;
   }
+  const opts = sel ? moveOptions(sel) : null;
 
   // Tidsaksen går fra hel time før første opvarmning til hel time efter sidste.
-  const starts = placed.map((r) => r.opvarmningStartMin).concat(missing.map((m) => m.start));
-  const ends = placed.map((r) => Math.min(r.opvarmningSlutMin, DAY_END)).concat(missing.map((m) => m.end));
+  const starts = placed.map((r) => r.opvarmningStartMin).concat(missing.map((m) => m.start), opts ? [opts.from] : []);
+  const ends = placed.map((r) => Math.min(r.opvarmningSlutMin, DAY_END)).concat(missing.map((m) => m.end),
+    sel ? [sel.opvisningMin] : []);
   const from = Math.floor(Math.min(...starts) / 60) * 60;
   const to = Math.min(Math.ceil(Math.max(...ends) / 60) * 60, DAY_END);
   const span = Math.max(to - from, 60);
@@ -1134,6 +1195,17 @@ function renderTimeline(teams) {
     tick.textContent = fmtMinutes(t);
     axisTrack.appendChild(tick);
   }
+  if (opts) {
+    const mark = (min, text, cls) => {
+      const m = document.createElement("span");
+      m.className = `tl-mark ${cls}`;
+      m.style.left = `${px(min)}px`;
+      m.textContent = text;
+      axisTrack.appendChild(m);
+    };
+    mark(opts.from, `Tidligst ${fmtMinutes(opts.from)}`, "tl-mark-from");
+    mark(opts.to, `Færdig senest ${fmtMinutes(opts.to)} · går på ${fmtMinutes(sel.opvisningMin)}`, "tl-mark-to");
+  }
   axis.append(document.createElement("span"), axisTrack);
   el.appendChild(axis);
 
@@ -1147,6 +1219,14 @@ function renderTimeline(teams) {
     if (color) block.style.setProperty("--c", color);
     block.title = title;
     block.setAttribute("aria-label", title.replaceAll("\n", ", "));
+    if (dragId) {
+      block.setAttribute("aria-pressed", String(dragId === tlSelected));
+      if (dragId === tlSelected) block.classList.add("selected");
+      const label = document.createElement("span");
+      label.className = "tl-block-label";
+      label.textContent = title.split("\n")[0];
+      block.appendChild(label);
+    }
     block.addEventListener("click", onClick);
     if (dragId) {
       makeDragSource(block, dragId);
@@ -1178,6 +1258,30 @@ function renderTimeline(teams) {
   STATE.warmupHalls.forEach((hal) => {
     const open = () => { activeWarmupHal = hal; setView("opvarmning"); };
     const track = lane(prioLabel(hal), open);
+    if (opts) {
+      // Tidsrummet holdet må varme op i, og de ledige stykker, der er lange nok.
+      const band = document.createElement("span");
+      band.className = "tl-window";
+      band.style.left = `${px(opts.from)}px`;
+      band.style.width = `${px(opts.to) - px(opts.from)}px`;
+      track.appendChild(band);
+      opts.halls.find((h) => h.hal === hal).fits.forEach(([a, b]) => {
+        const zone = document.createElement("button");
+        zone.type = "button";
+        zone.className = "tl-zone";
+        zone.style.left = `${px(a)}px`;
+        zone.style.width = `${Math.max(px(b) - px(a) - 1, 3)}px`;
+        zone.textContent = `Slip her · ${fmtMinutes(a)}–${fmtMinutes(b)}`;
+        zone.title = `Flyt ${sel.hold} til ${hal} kl. ${fmtMinutes(a)}`;
+        zone.setAttribute("aria-label", zone.title);
+        zone.addEventListener("click", () => placeAt(sel, hal, a));
+        track.appendChild(zone);
+      });
+      const on = document.createElement("span");
+      on.className = "tl-on";
+      on.style.left = `${px(sel.opvisningMin)}px`;
+      track.appendChild(on);
+    }
     // Slip et hold uden plads her: opvarmningen starter hvor det slippes
     // (rundet til 5 min). Serveren afviser, hvis der ikke er plads.
     makeDropTarget(track, (id, e) => {
@@ -1190,11 +1294,11 @@ function renderTimeline(teams) {
         start: r.opvarmningStartMin,
         end: Math.min(r.opvarmningSlutMin, DAY_END),
         color: halColor(r.opvisningHal),
-        extraClass: r.opvarmningStartOverride ? "pinned" : "",
+        extraClass: [r.opvarmningStartOverride ? "pinned" : "", halInkDark(r.opvisningHal) ? "ink-dark" : ""].join(" ").trim(),
         title: `${r.hold}\nOpvarmning ${r.opvarmningStart}–${r.opvarmningSlut}\nGår på ${r.opvisningTid} i ${r.opvisningHal}`
           + (r.kommentar ? `\n💬 ${r.kommentar}` : "")
-          + "\nTræk for at flytte opvarmningen",
-        onClick: open,
+          + "\nKlik for at se, hvor holdet kan flyttes hen. Træk for at flytte det.",
+        onClick: () => selectInTimeline(r.id),
         dragId: r.id,
       });
     });
@@ -1208,12 +1312,14 @@ function renderTimeline(teams) {
         start, end,
         extraClass: "problem",
         title: `${r.hold}\nMangler plads til opvarmning\nGår på ${r.opvisningTid} i ${r.opvisningHal}`
-          + "\nTræk holdet op i en hal for at give det en opvarmningstid",
-        onClick: open,
+          + "\nKlik for at se, hvor der er plads. Træk holdet op i en sal for at give det en opvarmningstid.",
+        onClick: () => selectInTimeline(r.id),
         dragId: r.id,
       });
     });
   }
+
+  renderTimelineSelection(sel, opts);
 
   STATE.showHalls.forEach((h) => {
     const item = document.createElement("span");
@@ -1464,7 +1570,6 @@ function renderToolbar() {
 }
 
 function renderTable() {
-  renderEfterskolePanel();
   const states = ["teams-table", "empty-state", "no-hal-state"];
   if (!STATE.showHalls.length) {
     showOneOf("no-hal-state", ...states);
@@ -1587,19 +1692,6 @@ function renderTableBody(rows) {
     }
     const comment = buildCommentButton(row);
     if (comment) tdHold.firstChild.after(comment);
-    const eft = buildEfterskoleControl(row);
-    if (eft) tdHold.appendChild(eft);
-    if (row.wishWarning) {
-      const warn = warningMessage(row.wishWarning);
-      const accept = document.createElement("button");
-      accept.type = "button";
-      accept.className = "pin-release";
-      accept.textContent = "tilsidesæt ønsket";
-      accept.title = "Programmet kan ikke gå op ellers — fjern advarslen";
-      accept.addEventListener("click", () => setWishOverride(row.id, true));
-      warn.append(accept);
-      tdHold.appendChild(warn);
-    }
     if (row.problemMessage) {
       tdHold.appendChild(warningMessage(row.problemMessage));
     }
@@ -1663,10 +1755,6 @@ function warmupCell(row) {
 
 function patchRow(id, field, value) {
   return update(apiJSON(`/api/rows/${id}`, "PATCH", { field, value }));
-}
-
-function setWishOverride(id, value) {
-  return update(apiJSON(`/api/rows/${id}/wish-override`, "POST", { value }));
 }
 
 function swapWarmupTime(draggedId, targetId) {

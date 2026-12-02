@@ -58,11 +58,6 @@ const Api = (() => {
       if (hal) fd.append("show_hal", hal);
       return readJson(await send("/api/upload", { method: "POST", body: fd }));
     },
-    async uploadEfterskoler(file) {
-      const fd = new FormData();
-      fd.append("file", file);
-      return readJson(await send("/api/efterskoler", { method: "POST", body: fd }));
-    },
     async uploadToHalls(items) {
       const fd = new FormData();
       items.forEach(({ file, hal }) => { fd.append("files", file); fd.append("halls", hal); });
@@ -86,12 +81,8 @@ const Api = (() => {
     ["POST", /^\/api\/rows\/special$/, (m, b) => ["add_special_row", { hal: b.hal, row_type: b.type }]],
     ["POST", /^\/api\/rows\/([^/]+)\/place$/, (m, b) => ["place_warmup", { row_id: decodeURIComponent(m[1]), hal: b.hal, start: b.start, snap: !!b.snap }]],
     ["GET", /^\/api\/solve$/, () => ["solve", {}]],
+    ["POST", /^\/api\/undo$/, () => ["undo", {}]],
     ["POST", /^\/api\/solution$/, (m, b) => ["apply_solution", { changes: b.changes }]],
-    ["POST", /^\/api\/efterskoler\/day$/, (m, b) => ["set_efterskole_day", { day: b.day }]],
-    ["DELETE", /^\/api\/efterskoler$/, () => ["remove_efterskole_list", {}]],
-    ["POST", /^\/api\/rows\/([^/]+)\/efterskole$/, (m, b) => ["assign_efterskole", { row_id: decodeURIComponent(m[1]), name: b.name, override: !!b.override }]],
-    ["POST", /^\/api\/rows\/([^/]+)\/wish-override$/, (m, b) => ["set_wish_override", { row_id: decodeURIComponent(m[1]), value: !!b.value }]],
-    ["DELETE", /^\/api\/rows\/([^/]+)\/efterskole$/, (m) => ["unassign_efterskole", { row_id: decodeURIComponent(m[1]) }]],
     ["POST", /^\/api\/rows\/move$/, (m, b) => ["move_rows", { row_ids: b.ids, hal: b.hal }]],
     ["POST", /^\/api\/rows\/delete$/, (m, b) => ["delete_rows", { row_ids: b.ids }]],
     ["POST", /^\/api\/rows\/team$/, (m, b) => ["add_team", { hal: b.hal, name: b.name }]],
@@ -113,6 +104,11 @@ const Api = (() => {
   let planJson = "";
   let storageWarned = false;
   let externalChange = () => {};
+  // Fortryd: planen, som den så ud før hver ændring (nyeste sidst). Kun i
+  // hukommelsen — genindlæser man siden, kan man ikke fortryde længere.
+  const undoStack = [];
+  const MAX_HISTORY = 50;
+  const withUndo = (payload) => ({ ...payload, canUndo: undoStack.length > 0 });
 
   function loadScript(src) {
     return new Promise((resolve, reject) => {
@@ -174,8 +170,15 @@ const Api = (() => {
   function answer(resJson, save = true) {
     const res = JSON.parse(resJson);
     if (!res.ok) throw new ApiError(res.error, res.status);
-    if (save) store(JSON.stringify(res.plan));
-    return res.payload;
+    if (save) {
+      const next = JSON.stringify(res.plan);
+      if (next !== planJson) {
+        undoStack.push(planJson);
+        undoStack.splice(0, undoStack.length - MAX_HISTORY);
+      }
+      store(next);
+    }
+    return withUndo(res.payload);
   }
 
   const browserT = {
@@ -207,6 +210,7 @@ const Api = (() => {
       loadStoredPlan();
       window.addEventListener("storage", (e) => {
         if (e.key !== PLAN_KEY) return;
+        undoStack.length = 0;   // planen er ændret i et andet vindue
         loadStoredPlan();
         externalChange();
       });
@@ -215,6 +219,11 @@ const Api = (() => {
       const route = ROUTES.find(([m, re]) => m === method && re.test(url));
       if (!route) throw new ApiError(`Ukendt handling: ${method} ${url}`, 400);
       const [name, args] = route[2](url.match(route[1]), body || {});
+      if (name === "undo") {
+        if (!undoStack.length) throw new ApiError("Der er ikke mere at fortryde.", 400);
+        store(undoStack.pop());
+        return answer(bridge.call(planJson, "payload", "{}"), false);
+      }
       if (name === "solve") {
         const res = JSON.parse(bridge.solve(planJson));
         if (!res.ok) throw new ApiError(res.error, res.status);
@@ -225,10 +234,6 @@ const Api = (() => {
     async upload(files, hal) {
       const paths = await writeFiles(files);
       return answer(bridge.upload_files(planJson, JSON.stringify(paths), hal || ""));
-    },
-    async uploadEfterskoler(file) {
-      const [path] = await writeFiles([file]);
-      return answer(bridge.upload_efterskoler(planJson, path));
     },
     async uploadToHalls(items) {
       const paths = await writeFiles(items.map((i) => i.file));
@@ -251,6 +256,7 @@ const Api = (() => {
     async openPlanFile(text) {
       const res = JSON.parse(bridge.import_plan(text));
       if (!res.ok) throw new ApiError(res.error, res.status);
+      undoStack.push(planJson);   // en forkert fil kan fortrydes
       store(JSON.stringify(res.plan));
       return answer(bridge.call(planJson, "payload", "{}"));
     },
@@ -270,7 +276,6 @@ const Api = (() => {
     request: (method, url, body) => transport.request(method, url, body),
     upload: (files, hal) => transport.upload(files, hal),
     uploadToHalls: (items) => transport.uploadToHalls(items),
-    uploadEfterskoler: (file) => transport.uploadEfterskoler(file),
     exportPlan: (name) => transport.exportPlan(name),
     onExternalChange: (cb) => transport.onExternalChange(cb),
     savePlanFile: () => transport.savePlanFile(),

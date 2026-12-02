@@ -1,5 +1,5 @@
 """
-Opvarmningsplanlægger — lokal webserver.
+Stævneplanlægger — lokal webserver.
 
 Tynd HTTP-skal om planner.actions: læser request, kalder handlingen, gemmer
 state.json og returnerer den nye visning. Browserudgaven (GitHub Pages)
@@ -10,6 +10,7 @@ Kør med:  python app.py
 """
 
 import asyncio
+import copy
 import json
 import os
 import time
@@ -55,18 +56,33 @@ def save_state():
     os.replace(tmp, STATE_FILE)
 
 
+# Fortryd: planen, som den så ud før hver ændring (nyeste sidst). Kun i
+# hukommelsen — efter en genstart af serveren kan man ikke fortryde længere.
+HISTORY: List[dict] = []
+MAX_HISTORY = 50
+
+
+def view() -> dict:
+    """Det frontenden viser, plus om der er noget at fortryde."""
+    return {**actions.payload(STATE), "canUndo": bool(HISTORY)}
+
+
 def run_action(fn, *args, **kwargs):
     """Kører en handling på STATE. Ved succes gemmes og den nye visning
     returneres; ved ActionError returneres fejlen uden at gemme."""
+    before = copy.deepcopy(STATE)
     try:
         fn(STATE, *args, **kwargs)
     except actions.ActionError as e:
         return JSONResponse({"error": e.message}, status_code=e.status)
+    if STATE != before:
+        HISTORY.append(before)
+        del HISTORY[:-MAX_HISTORY]
     save_state()
-    return actions.payload(STATE)
+    return view()
 
 
-app = FastAPI(title="Opvarmningsplanlægger")
+app = FastAPI(title="Stævneplanlægger")
 
 # Synkrone endpoints kører parallelt i en threadpool og muterer alle den samme
 # STATE — kør API-kald ét ad gangen.
@@ -141,56 +157,24 @@ class ShowHallStartTime(BaseModel):
 
 @app.get("/api/state")
 def get_state():
-    return actions.payload(STATE)
+    return view()
+
+
+@app.post("/api/undo")
+def undo():
+    """Fortryd: sæt planen tilbage til, som den var før den sidste ændring."""
+    if not HISTORY:
+        return JSONResponse({"error": "Der er ikke mere at fortryde."}, status_code=400)
+    STATE.clear()
+    STATE.update(HISTORY.pop())
+    save_state()
+    return view()
 
 
 @app.post("/api/upload")
 async def upload(files: List[UploadFile] = File(...), show_hal: Optional[str] = Form(None)):
     data = [(f.filename, await f.read()) for f in files]
     return run_action(actions.upload, data, show_hal)
-
-
-@app.post("/api/efterskoler")
-async def upload_efterskoler(file: UploadFile = File(...)):
-    return run_action(actions.import_efterskoler, file.filename, await file.read())
-
-
-class EfterskoleDay(BaseModel):
-    day: str
-
-
-class EfterskoleName(BaseModel):
-    name: str
-    override: bool = False
-
-
-class WishOverride(BaseModel):
-    value: bool
-
-
-@app.post("/api/efterskoler/day")
-def efterskole_day(payload: EfterskoleDay):
-    return run_action(actions.set_efterskole_day, payload.day)
-
-
-@app.delete("/api/efterskoler")
-def remove_efterskoler():
-    return run_action(actions.remove_efterskole_list)
-
-
-@app.post("/api/rows/{row_id}/efterskole")
-def assign_efterskole(row_id: str, payload: EfterskoleName):
-    return run_action(actions.assign_efterskole, row_id, payload.name, payload.override)
-
-
-@app.post("/api/rows/{row_id}/wish-override")
-def wish_override(row_id: str, payload: WishOverride):
-    return run_action(actions.set_wish_override, row_id, payload.value)
-
-
-@app.delete("/api/rows/{row_id}/efterskole")
-def unassign_efterskole(row_id: str):
-    return run_action(actions.unassign_efterskole, row_id)
 
 
 @app.post("/api/upload-halls")
@@ -322,5 +306,5 @@ app.mount("/", StaticFiles(directory=str(BASE_DIR / "static"), html=True), name=
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", "8877"))
-    print(f"Opvarmningsplanlægger kører på http://localhost:{port}")
+    print(f"Stævneplanlægger kører på http://localhost:{port}")
     uvicorn.run(app, host="127.0.0.1", port=port)

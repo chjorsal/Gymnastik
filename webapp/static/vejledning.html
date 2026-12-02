@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="da" data-bs-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Vejledning · Stævneplanlægger</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="vendor/bootstrap.min.css">
+<link rel="stylesheet" href="style.css?v=57">
+<style>
+  .guide { display: flex; flex-wrap: wrap; gap: 48px; align-items: flex-start; font-size: 18px; line-height: 1.6; }
+  .guide-toc { flex: 1 1 220px; max-width: 260px; position: sticky; top: 24px; display: flex; flex-direction: column; gap: 2px; font-size: 16px; }
+  .guide-toc h2 { margin: 0 0 8px; font-size: 14px; font-weight: 700; color: var(--slate); text-transform: uppercase; letter-spacing: 0.06em; }
+  .guide-toc a { display: flex; align-items: center; min-height: 40px; text-decoration: none; color: var(--accent-text); font-weight: 700; }
+  .guide-body { flex: 999 1 560px; min-width: 0; max-width: 760px; display: flex; flex-direction: column; gap: 40px; }
+  .guide-body h1 { margin: 0; font-size: 38px; line-height: 1.2; font-weight: 700; }
+  .guide-lead { margin: 10px 0 0; font-size: 20px; color: #3f4542; }
+  .guide-body h2 { margin: 0 0 12px; font-size: 26px; font-weight: 700; display: flex; align-items: center; gap: 12px; }
+  .guide-body h3 { margin: 18px 0 8px; font-size: 20px; font-weight: 700; }
+  .guide-body p, .guide-body ul, .guide-body ol { margin: 0 0 12px; }
+  .guide-body ul, .guide-body ol { padding-left: 24px; display: flex; flex-direction: column; gap: 6px; }
+  .num { display: inline-flex; width: 36px; height: 36px; border-radius: 999px; background: var(--accent); color: #fff; align-items: center; justify-content: center; font-size: 18px; flex: none; }
+  .note { padding: 14px 18px; border-radius: 12px; background: var(--card); border: 1px solid var(--card-line); font-size: 17px; }
+  .guide-body section { scroll-margin-top: 24px; }
+  kbd.key { padding: 1px 7px; border-radius: 6px; border: 1px solid #c9c3b5; background: #fff; color: var(--ink); font-family: inherit; font-size: 16px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="index.html" style="text-decoration: none">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/><path d="M9 2h6"/><path d="M12 2v3"/></svg></span>
+        <span class="brand-text"><span class="brand-name">Stævneplanlægger</span><span class="brand-sub">Vejledning</span></span>
+      </a>
+      <a class="btn btn-outline-secondary" href="index.html">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+        Tilbage til planen
+      </a>
+    </div>
+  </header>
+
+  <main class="main">
+    <div class="guide">
+      <nav class="guide-toc" aria-labelledby="toc">
+        <h2 id="toc">Indhold</h2>
+        <a href="#start">Før du starter</a>
+        <a href="#trin1">1 · Saler og haller</a>
+        <a href="#trin2">2 · Holdene</a>
+        <a href="#trin3">3 · Lav planen</a>
+        <a href="#ret">Ret planen</a>
+        <a href="#hent">Hent planen</a>
+        <a href="#fejl">Hvis du laver en fejl</a>
+        <a href="#gem">Gem og del planen</a>
+      </nav>
+
+      <article class="guide-body">
+        <div>
+          <h1>Sådan laver du en stævneplan</h1>
+          <p class="guide-lead">Stævneplanlæggeren lægger programmet for opvisningen og finder opvarmning til hvert hold. Første gang tager det typisk 15–30 minutter.</p>
+        </div>
+
+        <section id="start" class="info-box info-sun">
+          <h2>Før du starter</h2>
+          <p>Find det frem, du har om stævnet:</p>
+          <ul>
+            <li>Navnene på de haller, hvor holdene optræder, og hvornår programmet starter.</li>
+            <li>Navnene på de sale, hvor holdene kan varme op.</li>
+            <li>En Excel-fil med holdene. Har du ingen fil, kan du skrive holdene ind selv.</li>
+          </ul>
+        </section>
+
+        <section id="trin1">
+          <h2><span class="num">1</span>Saler og haller</h2>
+          <p>Skriv navnet på hver sal, hvor holdene kan varme op, og tryk <strong>Tilføj sal</strong>.</p>
+          <p class="note"><strong>Stjernen</strong> viser den sal, hvor efterskolerne varmer op. De kommer aldrig i de andre sale. Tryk på stjernen ved en anden sal for at flytte den.</p>
+        </section>
+
+        <section id="trin2">
+          <h2><span class="num">2</span>Holdene</h2>
+          <p>Ret navnet på hallen, hvor holdene optræder, og hvornår programmet starter. Træk så Excel-filen ind i feltet under hallen.</p>
+          <p>Optræder holdene i flere haller? Skriv navnet på den næste hal, og tryk <strong>Tilføj hal</strong>.</p>
+          <p>Har du ingen fil? Tryk <strong>Har du ingen fil? Skriv holdene ind selv</strong>, og tilføj holdene med <strong>Tilføj → Hold</strong>.</p>
+        </section>
+
+        <section id="trin3">
+          <h2><span class="num">3</span>Lav planen</h2>
+          <p>Tryk <strong>Lav opvisningsplan</strong>. Planlæggeren regner programmets tider ud og giver hvert hold en sal og et tidspunkt til opvarmning.</p>
+          <p>Opvarmningen starter tidligst 45 minutter før holdet går på, og den slutter senest 5 minutter før.</p>
+        </section>
+
+        <section id="ret">
+          <h2>Ret planen</h2>
+          <h3>Programmet</h3>
+          <ul>
+            <li><strong>Flyt et hold:</strong> tag fat i håndtaget til venstre for holdet, og træk det op eller ned. Tiderne regnes ud igen.</li>
+            <li><strong>Skift tid på gulvet eller opvarmning:</strong> skriv et nyt antal minutter i feltet.</li>
+            <li><strong>Tilføj noget:</strong> tryk <strong>Tilføj</strong>, og vælg Hold, Pause, Dørene åbner, Faneindmarch, Faneudmarch eller Tak for i dag.</li>
+          </ul>
+          <p class="note">Pause, Dørene åbner, fanemarcherne og Tak for i dag får <strong>ingen opvarmning</strong>. Det er kun hold, der varmer op.</p>
+          <h3>Hvis et hold mangler plads</h3>
+          <ol>
+            <li>Tryk <strong>Find løsning</strong> på Overblik. Planlæggeren prøver selv at gøre plads.</li>
+            <li>Hjalp det ikke? Giv holdet kortere opvarmning under <strong>Opvarmning</strong>. Det går ned til 10 minutter, men aldrig for efterskoler og DGI-hold.</li>
+            <li>Stadig ikke plads? Flyt holdet lidt senere i programmet.</li>
+          </ol>
+          <h3>Flyt et hold i tidslinjen</h3>
+          <p>Klik på holdet på Overblik. De <strong>grønne felter</strong> viser, hvor det kan flyttes hen. Træk holdet hen på et grønt felt, eller brug knapperne under tidslinjen.</p>
+        </section>
+
+        <section id="hent">
+          <h2>Hent planen</h2>
+          <p>Når alle hold har en opvarmning, trykker du <strong>Hent planen</strong> øverst. Skriv et filnavn, og tryk <strong>Hent</strong>. Så får du hele planen som en Excel-fil, du kan sende videre.</p>
+        </section>
+
+        <section id="fejl">
+          <h2>Hvis du laver en fejl</h2>
+          <p>Tryk <strong>Fortryd</strong> øverst på siden, eller tryk <kbd class="key">Ctrl</kbd> + <kbd class="key">Z</kbd> på tastaturet. Det sidste, du gjorde, bliver lavet om. Du kan fortryde flere gange i træk, indtil du lukker eller genindlæser siden.</p>
+        </section>
+
+        <section id="gem">
+          <h2>Gem og del planen</h2>
+          <p>Planen bliver gemt her på computeren, mens du arbejder. Den sendes ikke til nogen.</p>
+          <ul>
+            <li><strong>Gem plan</strong> under <strong>Haller og data</strong> giver dig en fil med hele planen. Læg den fx i OneDrive, så andre kan arbejde videre.</li>
+            <li><strong>Åbn plan</strong> henter en gemt plan ind igen.</li>
+            <li>Rydder du browserens data, forsvinder planen. Gem derfor en kopi undervejs.</li>
+          </ul>
+        </section>
+      </article>
+    </div>
+  </main>
+</div>
+</body>
+</html>

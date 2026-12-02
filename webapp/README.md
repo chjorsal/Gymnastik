@@ -1,4 +1,4 @@
-# Opvarmningsplanlægger v2.0
+# Stævneplanlægger
 
 Lokal hjemmeside-version af `lav_opvarmning_final.py`.
 
@@ -29,9 +29,9 @@ python app.py
    (fx start kl. 9:00, første punkt tager 30 min → næste punkt er kl. 9:30).
    Træk i ⠿ for at ændre rækkefølgen på et hold/punkt — alle tider efter det
    genberegnes automatisk.
-4. Brug **+ Pause**, **+ Faneindmarch** og **+ Faneudmarch** i værktøjslinjen
-   til at indsætte programpunkter der optager tid i planen, men ikke skal
-   varme op.
+4. Brug **Tilføj** under Program til at indsætte Pause, Dørene åbner,
+   Faneindmarch, Faneudmarch og Tak for i dag — programpunkter der optager tid
+   i planen, men aldrig skal varme op.
 5. Ret holdnavn, varighed og opvarmningstid direkte i listen — resten af
    Excel-informationen (forening, antal, holdtype, alder) bruges stadig i
    baggrunden til opvarmningsberegningen, men vises ikke i listen.
@@ -39,6 +39,12 @@ python app.py
    brugte huskes) og klik **Hent** for at downloade den beregnede
    opvarmningsplan som Excel-dokument (ét ark pr. opvisningshal, Output,
    OpvarmningPlan, ét ark pr. opvarmningshal m.m.).
+
+**Fortryd** (knappen øverst eller Ctrl+Z uden for et tekstfelt) tager den
+sidste ændring tilbage, op til 50 skridt. Historikken ligger kun i
+hukommelsen, så efter en genstart eller genindlæsning kan man ikke fortryde
+længere. **Hjælp** øverst viser spørgsmål til den side, man står på, og et
+link til `vejledning.html`.
 
 Data gemmes løbende i `state.json` i denne mappe, så du ikke mister noget ved
 at genstarte serveren.

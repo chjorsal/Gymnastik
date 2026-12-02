@@ -36,7 +36,7 @@ def run():
         status, body = req("GET", "/api/state")
         state = json.loads(body)
         check("GET /api/state -> 200 with frontend keys", status == 200 and
-              set(state) == {"warmupHalls", "priorityHall", "showHalls", "rows", "schedule", "efterskoler"})
+              set(state) == {"warmupHalls", "priorityHall", "showHalls", "rows", "schedule", "canUndo"})
         check("fresh server has no warm-up halls", state["warmupHalls"] == [])
         check("fresh server starts with the show hall 'Hal 1'",
               state["showHalls"] == [{"name": "Hal 1", "startTime": "09:00"}], state["showHalls"])
@@ -102,6 +102,42 @@ def run():
 
         saved = json.loads((Path(tmp) / "state.json").read_text(encoding="utf-8"))
         check("state is saved to STATE_FILE", len(saved["raw_rows"]) == 4)
+
+        # ---------- Fortryd ----------
+        state = lambda: json.loads(req("GET", "/api/state")[1])
+        check("canUndo is true after changes", state()["canUndo"] is True)
+        req("POST", "/api/halls/show", {"name": "Sal Z"})
+        req("POST", "/api/halls/show/starttime", {"name": "Sal A", "startTime": "abc"})   # fejler
+        status, body = req("POST", "/api/undo")
+        check("a failed action is not something to undo: undo takes back the last real change",
+              status == 200 and "Sal Z" not in [h["name"] for h in json.loads(body)["showHalls"]], body[:200])
+        req("POST", "/api/halls/show", {"name": "Sal X"})
+        req("PATCH", "/api/halls/show", {"oldName": "Sal X", "newName": "Sal Y"})
+        status, body = req("POST", "/api/undo")
+        check("undo puts a renamed hall back", status == 200 and
+              [h["name"] for h in json.loads(body)["showHalls"]][-1] == "Sal X", body[:200])
+        status, body = req("POST", "/api/undo")
+        check("undo again removes the created hall", "Sal X" not in [h["name"] for h in json.loads(body)["showHalls"]])
+        saved = json.loads((Path(tmp) / "state.json").read_text(encoding="utf-8"))
+        check("undo is saved to STATE_FILE", "Sal X" not in [h["name"] for h in saved["show_halls"]])
+        n = 0
+        while state()["canUndo"] and n < 200:
+            req("POST", "/api/undo")
+            n += 1
+        status, body = req("POST", "/api/undo")
+        check("nothing left to undo -> 400 with a Danish message",
+              status == 400 and "ikke mere at fortryde" in json.loads(body)["error"], body[:200])
+        check("undo back to the very start gives the start plan",
+              state()["showHalls"] == [{"name": "Hal 1", "startTime": "09:00"}] and state()["rows"] == [], state()["showHalls"])
+        for i in range(60):
+            req("POST", "/api/halls/warmup", {"name": f"V{i}"})
+        n = 0
+        while state()["canUndo"]:
+            req("POST", "/api/undo")
+            n += 1
+        check("undo keeps at most 50 steps", n == 50 and len(state()["warmupHalls"]) == 10, (n, len(state()["warmupHalls"])))
+        status, _ = req("GET", "/vejledning.html")
+        check("the guide page is served", status == 200)
     finally:
         server.terminate()
         server.wait(timeout=10)

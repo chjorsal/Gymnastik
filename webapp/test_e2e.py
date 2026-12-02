@@ -16,7 +16,7 @@ import pandas as pd
 from playwright.sync_api import sync_playwright
 
 import testkit
-from testkit import SECRETS, check, efterskole_bytes, excel_bytes, free_port, start_server, summary, wait_for
+from testkit import check, excel_bytes, free_port, start_server, summary, wait_for
 
 HERE = Path(__file__).parent
 testkit.VERBOSE = True
@@ -26,7 +26,8 @@ def common_flow(page, url, xlsx, dialogs, errors):
     """Hele forløbet fra tom plan til eksport — ens for begge udgaver."""
     page.goto(url)
     page.wait_for_selector("#onboarding:not(.hidden)", timeout=120_000)
-    check("tom plan viser 'Kom i gang'", page.inner_text("#page-title") == "Kom i gang")
+    check("tom plan viser Velkommen uden menu", page.inner_text("#page-title") == "Velkommen! Lad os lave en opvisningsplan"
+          and page.is_hidden("#topnav"))
     check("Hent Excel-plan er skjult uden hold", page.is_hidden("#btn-export"))
 
     for i, name in enumerate(["Varm 1", "Varm 2"], start=1):
@@ -38,6 +39,9 @@ def common_flow(page, url, xlsx, dialogs, errors):
           and "Efterskolernes hal" in page.locator("#onb-warmup-list li").first.inner_text())
     page.locator("#onb-warmup-list li").nth(1).locator(".star").click()
     page.wait_for_function("() => STATE.priorityHall === 'Varm 2'")
+    # siden tegnes lige efter STATE er ændret — vent på teksten, ikke kun på STATE
+    page.wait_for_function("() => (document.querySelectorAll('#onb-warmup-list li')[1] || {}).innerText?.includes('Efterskolernes hal')",
+                           timeout=5000)
     check("stjernen gør en anden hal til prioritetshal", "Efterskolernes hal" in page.locator("#onb-warmup-list li").nth(1).inner_text())
     page.locator("#onb-warmup-list li").first.locator(".star").click()
     page.wait_for_function("() => STATE.priorityHall === 'Varm 1'")
@@ -219,9 +223,10 @@ def browser_only(browser, context, page, url, dialogs):
     page.wait_for_selector("#boot.hidden", state="attached", timeout=120_000)
     page.click("#btn-halls")
     page.wait_for_selector("#halls-panel.show")
+    data_text = page.inner_text("#data-section")
     check("Om data-teksten vises",
-          "Dine data gemmes kun i denne browser. De sendes ikke til nogen server. Skriv ikke personnavne i Excel-filen."
-          in page.inner_text("#data-section"))
+          "Planen gemmes kun i denne browser. Den sendes ikke til nogen." in data_text
+          and "Skriv ikke personnavne i Excel-filen." in data_text, data_text)
     page.fill("#warmup-hall-form input", "Varm X")
     page.press("#warmup-hall-form input", "Enter")
     page.wait_for_function("() => STATE.warmupHalls.includes('Varm X')")
@@ -266,7 +271,7 @@ def new_features(page, tmp, dialogs):
     # 7: logoet går til Oversigt
     page.click(".rail-link[data-view=program]")
     page.click("#brand-home")
-    check("logoet går til Oversigt", page.inner_text("#page-title") == "Oversigt")
+    check("logoet går til Overblik", page.inner_text("#page-title").startswith("Planen er"))
 
     # 5: Program viser, hvor og hvornår holdet varmer op
     page.click(".rail-link[data-view=program]")
@@ -544,94 +549,77 @@ def comment_tests(page, tmp):
     check("Esc lukker vinduet", True)
 
 
-def efterskole_tests(page, tmp, dialogs):
-    """Efterskolelisten: indlæs, vælg dag, sæt efterskoler på pladserne "EFTERSKOLE …"."""
+def new_look_tests(page, tmp):
+    """Det nye udseende: Fortryd, tidslinjen viser hvor et hold kan flyttes hen, og hjælpen."""
     api(page, "POST", "/api/reset")
     refresh(page)
-    prog = Path(tmp) / "pladser.xlsx"
-    prog.write_bytes(excel_bytes([("Hold A", 10), ("EFTERSKOLE 1", 10), ("Hold B", 20), ("EFTERSKOLE 2", 10),
-                                  ("EFTERSKOLE 3", 10)], start="12:30"))
+    if not page.evaluate("() => STATE.warmupHalls.length"):
+        api(page, "POST", "/api/halls/warmup", {"name": "Sal 1"})
+        refresh(page)
+    path = Path(tmp) / "nyt.xlsx"
+    path.write_bytes(excel_bytes([("Hold 1", 10), ("Hold 2", 10), ("Hold 3", 10)]))
     page.evaluate("() => { uploadTarget = STATE.showHalls[0].name; fileHandler = null; }")
-    page.set_input_files("#file-input", str(prog))
-    page.wait_for_function("() => STATE.rows.some(r => r.hold === 'EFTERSKOLE 3')")
+    page.set_input_files("#file-input", str(path))
+    page.wait_for_function("() => STATE.rows.filter(r => r.needsWarmup).length === 3")
+
+    # Tak for i dag fra Tilføj-menuen: ingen opvarmning
     page.click(".rail-link[data-view=program]")
     page.locator("#hal-tabs .tab").first.click()
-    page.fill("#hal-start-time", "12:30")
-    page.press("#hal-start-time", "Tab")
-    page.wait_for_function("() => STATE.rows.find(r => r.hold === 'EFTERSKOLE 2').opvisningTid === '13:10'")
-    check("panelet er skjult uden en efterskoleliste", page.is_hidden("#eft-panel"))
+    page.click("#btn-add-menu")
+    page.click(".add-special[data-type=tak_for_i_dag]")
+    page.wait_for_function("() => STATE.rows.some(r => r.hold === 'Tak for i dag')")
+    tak = page.evaluate("() => STATE.rows.find(r => r.hold === 'Tak for i dag')")
+    check("Tak for i dag kommer i programmet uden opvarmning", not tak["needsWarmup"] and not tak["opvarmningStart"], tak)
 
-    eft = Path(tmp) / "EFTERSKOLER.xlsx"
-    eft.write_bytes(efterskole_bytes())
-    page.set_input_files("#eft-input", str(eft))
-    page.wait_for_function("() => STATE.efterskoler")
-    check("listen vises og beder om en dag", page.is_visible("#eft-panel")
-          and "Vælg, hvilken dag" in page.inner_text("#eft-note")
-          and page.locator("#eft-day option").count() == 3)
-    check("ingen vælger ved pladserne før dagen er valgt", page.locator("#table-body .eft-select").count() == 0)
-    page.select_option("#eft-day", "Hammel - lørdag 6. marts 2027")
-    page.wait_for_function("() => STATE.efterskoler.day")
-    check("lørdagens tre efterskoler står som mangler en plads", page.locator("#eft-list .eft-chip").count() == 3
-          and "3 efterskoler mangler" in page.inner_text("#eft-note"), page.inner_text("#eft-note"))
-    check("kommentaren fra listen kan læses", page.locator("#eft-list .comment-btn").count() == 1)
+    # Fortryd med Ctrl+Z (ikke i et felt) og med knappen
+    check("Fortryd kan trykkes efter en ændring", page.is_enabled("#btn-undo"))
+    page.click("#hal-start-time")
+    page.keyboard.press("Control+z")
+    page.wait_for_timeout(300)
+    check("Ctrl+Z i et tekstfelt fortryder ikke planen",
+          page.evaluate("() => STATE.rows.some(r => r.hold === 'Tak for i dag')"))
+    page.locator("#page-title").click()
+    page.keyboard.press("Control+z")
+    page.wait_for_function("() => !STATE.rows.some(r => r.hold === 'Tak for i dag')")
+    check("Ctrl+Z fortryder det sidste", True)
+    n = page.evaluate("() => STATE.rows.length")
+    page.click("#btn-undo")
+    page.wait_for_function(f"() => STATE.rows.length < {n}")
+    check("Fortryd-knappen fortryder én ting mere (indlæsningen)", page.evaluate("() => STATE.rows.length") == 0)
+    while page.is_enabled("#btn-undo"):
+        page.click("#btn-undo")
+        page.wait_for_timeout(150)
+    check("når der ikke er mere at fortryde, kan knappen ikke trykkes", page.is_disabled("#btn-undo"))
 
-    def options(name):
-        row = page.locator("#table-body tr", has_text=name)
-        return [o for o in row.locator(".eft-select > option").all_inner_texts()][1:]
-    before, after = options("EFTERSKOLE 1"), options("EFTERSKOLE 2")
-    check("pladsen før kl. 13 tilbyder kun efterskoler, der må gå på før 13",
-          any("Alfa" in o for o in before) and any("Gamma" in o for o in before)
-          and not any("Beta" in o for o in before), before)
-    check("pladsen efter kl. 13 tilbyder ikke Alfa", not any("Alfa" in o for o in after)
-          and any("Beta" in o for o in after), after)
+    # Tidslinjen: klik et hold og se, hvor det kan flyttes hen
+    page.evaluate("() => { uploadTarget = STATE.showHalls[0].name; fileHandler = null; }")
+    page.set_input_files("#file-input", str(path))
+    page.wait_for_function("() => STATE.rows.filter(r => r.status === 'OK').length === 3")
+    page.click("#brand-home")
+    page.wait_for_selector("#timeline .tl-block")
+    page.locator("#timeline .tl-block").first.click()
+    page.wait_for_selector("#tl-selection:not(.hidden)")
+    check("et valgt hold viser tidsrummet og de grønne felter",
+          page.locator("#timeline .tl-block.selected").count() == 1 and page.locator("#timeline .tl-window").count() >= 1
+          and page.locator("#tl-selection .tl-sel-options li").count() == page.evaluate("() => STATE.warmupHalls.length"))
+    zones = page.locator("#timeline .tl-zone")
+    if zones.count():
+        before = page.evaluate("() => STATE.rows.map(r => r.opvarmningStart).join()")
+        zones.last.click()
+        page.wait_for_function("(b) => STATE.rows.map(r => r.opvarmningStart).join() !== b", arg=before)
+        check("klik på et grønt felt flytter opvarmningen", True)
+    else:
+        check("ingen grønne felter, når der ikke er plads", True)
 
-    page.locator("#table-body tr", has_text="EFTERSKOLE 1").locator(".eft-select").select_option("Alfa Efterskole")
-    page.wait_for_function("() => STATE.rows.some(r => r.hold === 'Alfa Efterskole')")
-    row = page.locator("#table-body tr", has_text="Alfa Efterskole")
-    check("efterskolen står på pladsen med antal og ønske",
-          "40 pers." in row.inner_text() and "før kl. 13" in row.inner_text(), row.inner_text())
-    check("kommentaren følger med til programmet", row.locator(".comment-btn").count() == 1)
-    check("Alfa er ikke længere på listen", page.locator("#eft-list .eft-chip").count() == 2
-          and "Alfa" not in page.inner_text("#eft-list"))
-    row.locator(".eft-badge .pin-release").click()
-    page.wait_for_function("() => STATE.rows.some(r => r.hold === 'EFTERSKOLE 1')")
-    check("fjern gør pladsen tom igen", page.locator("#eft-list .eft-chip").count() == 3)
-
-    page.locator("#table-body tr", has_text="EFTERSKOLE 2").locator(".eft-select").select_option("Beta Efterskole")
-    page.wait_for_function("() => STATE.rows.some(r => r.hold === 'Beta Efterskole')")
-    page.fill("#hal-start-time", "10:00")
-    page.press("#hal-start-time", "Tab")
-    page.wait_for_function("() => STATE.rows.some(r => r.wishWarning)")
-    check("en efterskole flyttet før kl. 13 får en advarsel",
-          "Ønsker at gå på efter kl. 13" in page.locator("#table-body tr", has_text="Beta Efterskole").inner_text())
-    beta = page.locator("#table-body tr", has_text="Beta Efterskole")
-    beta.locator(".problem-message .pin-release").click()
-    page.wait_for_function("() => STATE.rows.some(r => r.wishOverride)")
-    check("tilsidesæt ønsket fjerner advarslen", beta.locator(".problem-message").count() == 0
-          and "tilsidesat" in beta.inner_text(), beta.inner_text())
-    beta.locator(".eft-badge .pin-release", has_text="brug ønsket igen").click()
-    page.wait_for_function("() => !STATE.rows.some(r => r.wishOverride)")
-    check("brug ønsket igen giver advarslen tilbage", beta.locator(".problem-message").count() == 1)
-    page.fill("#hal-start-time", "12:30")
-    page.press("#hal-start-time", "Tab")
-    page.wait_for_function("() => !STATE.rows.some(r => r.wishWarning)")
-
-    place = page.locator("#table-body tr", has_text="EFTERSKOLE 3")
-    check("pladsen efter kl. 13 tilbyder Alfa under 'tilsidesæt ønsket'",
-          place.locator("optgroup option", has_text="Alfa").count() == 1)
-    n_dialogs = len(dialogs)
-    place.locator(".eft-select").select_option("Alfa Efterskole")
-    page.wait_for_function("() => STATE.rows.some(r => r.hold === 'Alfa Efterskole')")
-    alfa = page.locator("#table-body tr", has_text="Alfa Efterskole")
-    check("et ekstra ja, og Alfa står på pladsen uden advarsel",
-          len(dialogs) == n_dialogs + 1 and "Sæt den her alligevel" in dialogs[-1]
-          and "tilsidesat" in alfa.inner_text() and "Ønsker at gå på" not in alfa.inner_text(), dialogs[-1:])
-    check("ingen personoplysninger fra listen på siden", not any(s in page.content() for s in SECRETS))
-
-    page.click("#eft-remove")
-    page.wait_for_function("() => !STATE.efterskoler")
-    check("fjern listen: panelet forsvinder, Beta bliver stående",
-          page.is_hidden("#eft-panel") and page.locator("#table-body tr", has_text="Beta Efterskole").count() == 1)
+    # Hjælpen passer til siden
+    page.click("#btn-help")
+    page.wait_for_selector("#help-panel.show")
+    check("hjælpen siger, hvor man er, og viser kun den sides spørgsmål",
+          page.inner_text("#help-where") == "Du er på: Overblik"
+          and page.is_visible("#help-panel [data-help=oversigt]") and page.is_hidden("#help-panel [data-help=program]"))
+    page.keyboard.press("Escape")
+    page.wait_for_selector("#help-panel", state="hidden")
+    page.click(".rail-link[data-view=program]")   # de næste tests starter fra Program
 
 
 def drop_files(page, selector, files):
@@ -892,7 +880,7 @@ def run(mode):
             program_move_tests(page, tmp)
             earlier_tests(page, tmp, dialogs)
             comment_tests(page, tmp)
-            efterskole_tests(page, tmp, dialogs)
+            new_look_tests(page, tmp)
             drop_tests(page, tmp, dialogs)
             if mode == "server":
                 check("data-sektionen er skjult i serverudgaven", page.is_hidden("#data-section"))
