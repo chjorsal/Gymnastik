@@ -691,6 +691,32 @@ def new_look_tests(page, tmp):
     else:
         check("ingen grønne felter, når der ikke er plads", True)
 
+    # Træk et hold uden at klikke først: mulighederne vises under trækket
+    page.evaluate("() => { if (tlSelected) selectInTimeline(tlSelected); }")
+    page.wait_for_selector("#tl-selection.hidden", state="attached")
+    blk = page.locator("#timeline .tl-block").first.bounding_box()
+    page.mouse.move(blk["x"] + 4, blk["y"] + blk["height"] / 2)
+    page.mouse.down()
+    page.mouse.move(blk["x"] + 30, blk["y"] + blk["height"] / 2, steps=6)
+    page.wait_for_selector("#timeline .tl-ghost")
+    check("mens et hold trækkes, vises tidsrummet og hvornår det lander",
+          page.locator("#timeline .tl-window").count() == page.evaluate("() => STATE.warmupHalls.length")
+          and page.locator("#timeline .tl-mark").count() == 2
+          and ("–" in page.inner_text("#timeline .tl-ghost") or "plads" in page.inner_text("#timeline .tl-ghost")),
+          page.inner_text("#timeline .tl-ghost"))
+    zones = page.locator("#timeline .tl-zone")
+    if zones.count():
+        z = zones.first.bounding_box()
+        page.mouse.move(z["x"] + 4, z["y"] + z["height"] / 2, steps=8)
+        page.wait_for_timeout(200)
+        check("over et grønt felt er skyggen grøn og viser klokkeslættet",
+              "bad" not in (page.get_attribute("#timeline .tl-ghost", "class") or "")
+              and ":" in page.inner_text("#timeline .tl-ghost"), page.inner_text("#timeline .tl-ghost"))
+    page.mouse.up()
+    page.wait_for_timeout(600)
+    check("efter slip er skyggen væk", page.locator("#timeline .tl-ghost").count() == 0
+          and not page.evaluate("() => document.getElementById('timeline').classList.contains('is-dragging')"))
+
     # Hjælpen passer til siden
     page.click("#btn-help")
     page.wait_for_selector("#help-panel.show")

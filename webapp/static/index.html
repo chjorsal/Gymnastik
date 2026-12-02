@@ -6,7 +6,7 @@
 <title>Stævneplanlægger</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="vendor/bootstrap.min.css">
-<link rel="stylesheet" href="style.css?v=58">
+<link rel="stylesheet" href="style.css?v=59">
 </head>
 <body>
 <div id="boot" class="boot hidden" role="status" aria-live="polite">
@@ -174,7 +174,7 @@
           </div>
           <p class="timeline-hint">
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12"/><path d="M11 11.5v-2a1.5 1.5 0 0 1 3 0V12"/><path d="M14 10.5a1.5 1.5 0 0 1 3 0V12"/><path d="M17 11.5a1.5 1.5 0 0 1 3 0V16a6 6 0 0 1-6 6h-2c-2.8 0-4.5-.9-6-3.2l-2.6-4a1.5 1.5 0 0 1 2.5-1.7L8 15"/></svg>
-            <span><strong>Klik på et hold</strong> for at se, hvor det kan flyttes hen. <strong>Træk det</strong> så hen på et grønt felt, eller brug knapperne under tidslinjen.</span>
+            <span><strong>Træk et hold</strong>, så viser de grønne felter, hvor det kan være, og den grønne ramme viser, hvornår det lander. Eller <strong>klik på holdet</strong> og brug knapperne under tidslinjen.</span>
           </p>
           <div class="timeline-scroll">
             <div id="timeline" class="timeline"></div>
@@ -397,7 +397,7 @@
           <ol><li>Tryk <strong>Find løsning</strong>. Planlæggeren prøver selv at gøre plads.</li><li>Hjalp det ikke? Gå til <strong>Opvarmning</strong> og giv holdet kortere opvarmning, ned til 10 minutter.</li><li>Stadig ikke plads? Flyt holdet lidt senere under <strong>Program</strong>.</li></ol>
           <p>Efterskoler og DGI-hold får aldrig kortere tid end 30 minutter.</p></details>
         <details><summary>Hvordan læser jeg tidslinjen?</summary><p>Hver række er en sal, hvor holdene varmer op. Hver klods er et hold. Farven viser, hvor holdet bagefter skal optræde.</p></details>
-        <details><summary>Hvordan flytter jeg et hold?</summary><p>Klik på holdet. De grønne felter viser, hvor det kan flyttes hen. Træk holdet hen på et grønt felt, eller brug knapperne under tidslinjen.</p></details>
+        <details><summary>Hvordan flytter jeg et hold?</summary><p>Tag fat i holdet og træk. Mens du trækker, viser de grønne felter, hvor der er plads, og den grønne ramme viser præcis, hvornår holdet lander. Bliver rammen rød, er der ikke plads. Du kan også klikke på holdet og bruge knapperne under tidslinjen.</p></details>
       </div>
       <div data-help="program">
         <details open><summary>Hvordan flytter jeg et hold i programmet?</summary><p>Tag fat i håndtaget til venstre for holdet, og træk det op eller ned. Tiderne regnes ud af sig selv.</p></details>
@@ -512,6 +512,6 @@
 <script src="vendor/bootstrap.bundle.min.js"></script>
 <script src="config.js"></script>
 <script src="api.js?v=17"></script>
-<script src="app.js?v=64"></script>
+<script src="app.js?v=65"></script>
 </body>
 </html>
