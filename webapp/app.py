@@ -89,10 +89,44 @@ app = FastAPI(title="Stævneplanlægger")
 _api_lock = asyncio.Lock()
 
 
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "[::1]"}
+SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
+def _hostname(value: str) -> str:
+    """'127.0.0.1:8877' -> '127.0.0.1', '[::1]:8877' -> '[::1]'."""
+    value = value.strip().lower()
+    if value.startswith("["):
+        return value.split("]", 1)[0] + "]"
+    return value.split(":", 1)[0]
+
+
+def _foreign_request(request: Request) -> bool:
+    """True if a request must be refused: another website open in the
+    browser (Origin/Sec-Fetch-Site) or DNS rebinding (Host) tries to use the
+    local server."""
+    if _hostname(request.headers.get("host", "")) not in LOCAL_HOSTS:
+        return True
+    if request.method in SAFE_METHODS:
+        return False
+    if request.headers.get("sec-fetch-site", "") == "cross-site":
+        return True
+    origin = request.headers.get("origin")
+    if origin is None:
+        return False
+    if origin == "null":
+        return True
+    scheme, _, rest = origin.partition("://")
+    return scheme not in ("http", "https") or _hostname(rest) not in LOCAL_HOSTS
+
+
 @app.middleware("http")
 async def serialize_api_calls(request: Request, call_next):
     if not request.url.path.startswith("/api/"):
         return await call_next(request)
+    if _foreign_request(request):
+        return JSONResponse({"error": "Afvist: forespørgslen kom ikke fra Stævneplanlægger selv."},
+                            status_code=403)
     async with _api_lock:
         return await call_next(request)
 

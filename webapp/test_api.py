@@ -138,6 +138,32 @@ def run():
         check("undo keeps at most 50 steps", n == 50 and len(state()["warmupHalls"]) == 10, (n, len(state()["warmupHalls"])))
         status, _ = req("GET", "/vejledning.html")
         check("the guide page is served", status == 200)
+
+        # ---------- Andre hjemmesider må ikke bruge den lokale server ----------
+        req("POST", "/api/halls/warmup", {"name": "Før angreb"})
+        json_h = {"Content-Type": "application/json"}
+        for desc, extra in [("Origin from another website", {"Origin": "https://evil.example"}),
+                            ("Origin 'null' (sandboxed page or file)", {"Origin": "null"}),
+                            ("Sec-Fetch-Site cross-site", {"Sec-Fetch-Site": "cross-site"}),
+                            ("Host that is not local (DNS rebinding)", {"Host": "evil.example:8877"})]:
+            status, body = req("POST", "/api/undo", raw=b"", headers=extra)
+            check(f"undo refused: {desc} -> 403", status == 403 and "Afvist" in json.loads(body)["error"], (status, body[:120]))
+            status, _ = req("POST", "/api/halls/warmup", raw=json.dumps({"name": "Angreb"}).encode(),
+                            headers={**json_h, **extra})
+            check(f"create hall refused: {desc} -> 403", status == 403, status)
+        status, _ = req("GET", "/api/state", headers={"Host": "evil.example"})
+        check("GET with a foreign Host -> 403 (DNS rebinding cannot read the plan)", status == 403, status)
+        names = state()["warmupHalls"]
+        check("refused requests changed nothing", "Før angreb" in names and "Angreb" not in names, names)
+        port = base.rsplit(":", 1)[1]
+        for origin in (f"http://127.0.0.1:{port}", f"http://localhost:{port}", "http://[::1]:8877"):
+            status, _ = req("POST", "/api/halls/warmup", raw=json.dumps({"name": f"OK {origin}"}).encode(),
+                            headers={**json_h, "Origin": origin, "Sec-Fetch-Site": "same-origin"})
+            check(f"local Origin {origin} is allowed", status == 200, status)
+        status, _ = req("POST", "/api/undo", raw=b"", headers={"Host": f"localhost:{port}"})
+        check("Host localhost without Origin is allowed", status == 200, status)
+        status, _ = req("GET", "/", headers={"Host": "evil.example"})
+        check("static pages are not blocked by the check", status == 200, status)
     finally:
         server.terminate()
         server.wait(timeout=10)
