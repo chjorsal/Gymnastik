@@ -3,7 +3,8 @@ Robot-bruger: klikker, skriver, vælger og trækker tilfældigt rundt på siden
 som en helt ny bruger og holder øje med JavaScript-fejl, og med en skærm der
 ikke passer med den gemte plan.
 
-Kør: python test_monkey.py [BRUGERE] [SKRIDT]     (standard 2 x 60)
+Kør: python test_monkey.py [BRUGERE] [SKRIDT] [START]     (standard 2 x 60, start 0)
+START lader en lang kørsel deles op: 15 brugere = "8 120 0" + "7 120 8".
 Kræver playwright og Microsoft Edge (som test_e2e.py). Bruger rigtige
 Excel-filer fra projektmappen, hvis de findes (*_færdig.xlsx).
 """
@@ -138,14 +139,14 @@ def step(page, rng, log):
     page.wait_for_timeout(rng.choice([0, 30, 120]))
 
 
-def run(seeds=2, steps=60):
+def run(seeds=2, steps=60, start=0):
     problems = {}
     tmp = tempfile.mkdtemp()
     proc, url = start_server(tmp)
     try:
         with sync_playwright() as p:
             browser = p.chromium.launch(channel="msedge")
-            for seed in range(seeds):
+            for seed in range(start, start + seeds):
                 rng = random.Random(1000 + seed)
                 ctx = browser.new_context(viewport=rng.choice([{"width": 1440, "height": 900}, {"width": 1000, "height": 760}]),
                                           accept_downloads=True)
@@ -206,9 +207,9 @@ def run(seeds=2, steps=60):
 
 
 if __name__ == "__main__":
-    args = [int(a) for a in sys.argv[1:3]]
-    seeds, steps = (args + [2, 60][len(args):])[:2]
-    probs = run(seeds, steps)
+    args = [int(a) for a in sys.argv[1:4]]
+    seeds, steps, start = (args + [2, 60, 0][len(args):])[:3]
+    probs = run(seeds, steps, start)
     for k, (seed, i, log) in probs.items():
         print(f"\n### {k}\n  seed={seed} skridt={i}\n  " + "\n  ".join(log))
     print(f"\n{seeds} robot-brugere x {steps} skridt: {len(probs)} slags fejl")
