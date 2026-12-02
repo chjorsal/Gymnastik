@@ -64,6 +64,7 @@ engine/             beregningsmotoren — bruges af både hjemmesiden og scripte
   placement.py      placeringsalgoritmen for opvarmning
   serialize.py      plan -> JSON til frontenden
   export.py         plan -> Excel-fil
+  saved.py          den gemte plan i Excel-filens skjulte ark
 static/             frontend (HTML, CSS, JS); api.js vælger server eller browser
 build_site.py       bygger browserudgaven til ../site
 testkit.py          fælles hjælpere til testene (check, Excel-filer, server)
@@ -77,6 +78,12 @@ testkit.py          fælles hjælpere til testene (check, Excel-filer, server)
   sendes til en server. Byg lokalt med `python build_site.py` og åbn
   `../site/index.html` via en webserver, fx
   `python -m http.server --directory ../site`.
+
+Gem og åbn: **Hent planen** giver én Excel-fil. Ud over de synlige ark har den
+et skjult ark (`Stævneplanlægger`, veryHidden) med hele planen som JSON og et
+fingeraftryk af de synlige ark. **Åbn plan** (eller Indlæs Excel-fil) genkender
+arket og åbner planen igen; er de synlige ark rettet i Excel, får brugeren
+besked om, at rettelserne ikke kommer med. Begge udgaver kan det.
 
 Udgivelse: hvert push til `main` tester, bygger og udgiver siden via
 `.github/workflows/pages.yml` på https://chjorsal.github.io/Gymnastik/.

@@ -142,7 +142,56 @@ def payload(plan: dict) -> dict:
 
 
 def export_xlsx(plan: dict) -> bytes:
-    return engine.build_workbook(_compute(plan), show_hal_names(plan)).getvalue()
+    """Excel-filen med planen. Den er også den gemte plan: hele planen ligger
+    i et skjult ark, så filen kan åbnes igen (se engine/saved.py)."""
+    text = json.dumps(plan, ensure_ascii=False)
+    return engine.build_workbook(_compute(plan), show_hal_names(plan), text).getvalue()
+
+
+# ======================================================
+# GEMT PLAN: en Excel-fil fra "Hent planen" åbnes igen
+# ======================================================
+
+REPLACE_STATUS = 409   # frontenden spørger brugeren og sender igen med replace=True
+REPLACE_QUESTION = ("Filen er en gemt plan. Vil du erstatte den plan, du arbejder på nu, "
+                    "med planen fra filen?")
+
+
+NOT_SAVED_PLAN = ("Filen er ikke en plan, der er hentet fra Stævneplanlægger. Er det en liste med hold, "
+                  "så brug Indlæs Excel-fil i stedet.")
+
+
+def _has_content(plan: dict) -> bool:
+    return bool(plan["raw_rows"] or plan["warmup_halls"])
+
+
+def _saved_plans(files: List[Tuple[str, bytes]]) -> List[Tuple[str, str, bool]]:
+    """(filnavn, planens tekst, rettet i Excel?) for de filer, der er gemte planer."""
+    found = []
+    for filename, content in files:
+        res = engine.saved.read(content)
+        if res is not None:
+            found.append((filename, res[0], res[1]))
+    return found
+
+
+def _open_saved(plan: dict, files: List[Tuple[str, bytes]], replace: bool) -> Optional[dict]:
+    """Åbner en gemt plan, hvis en af filerne er én. None = ingen gemt plan."""
+    found = _saved_plans(files)
+    if not found:
+        return None
+    filename, text, changed = found[0]
+    if len(files) > 1:
+        raise ActionError(f"'{filename}' er en gemt plan. Åbn den for sig selv, ikke sammen med andre filer.")
+    try:
+        new = import_plan(text)
+    except ActionError:
+        raise ActionError(f"'{filename}' er en gemt plan, men den kan ikke læses. Filen er måske beskadiget.")
+    if new != plan and _has_content(plan) and not replace:
+        raise ActionError(REPLACE_QUESTION, REPLACE_STATUS)
+    plan.clear()
+    plan.update(new)
+    return {"filename": filename, "changedInExcel": changed}
 
 
 DEFAULT_EXPORT_NAME = "opvisning_med_opvarmning"
@@ -247,10 +296,21 @@ def _effective_minutes(view: dict) -> int:
 # RÆKKER
 # ======================================================
 
-def upload(plan: dict, files: List[Tuple[str, bytes]], show_hal: Optional[str] = None) -> None:
+def upload(plan: dict, files: List[Tuple[str, bytes]], show_hal: Optional[str] = None,
+           replace: bool = False, saved_only: bool = False) -> Optional[dict]:
     """Indlæser Excel-filer i én opvisningshal. Uden show_hal bruges den
     første opvisningshal, og findes der ingen, oprettes Hal 1. Alle filer
-    valideres, før planen ændres."""
+    valideres, før planen ændres.
+
+    Er filen en gemt plan (fra "Hent planen"), åbnes den i stedet og
+    erstatter hele planen; returnerer så {"filename", "changedInExcel"}.
+    Har man allerede en plan, kræves replace=True. saved_only=True ("Åbn
+    plan"): en almindelig holdliste afvises i stedet for at blive indlæst."""
+    opened = _open_saved(plan, files, replace)
+    if opened is not None:
+        return opened
+    if saved_only:
+        raise ActionError(NOT_SAVED_PLAN)
     first_hal = plan["show_halls"][0]["name"] if plan["show_halls"] else DEFAULT_SHOW_HALL
     hal_name = (show_hal or "").strip() or first_hal
 
@@ -276,14 +336,19 @@ def upload(plan: dict, files: List[Tuple[str, bytes]], show_hal: Optional[str] =
             row["Order"] = order
             order += 1
         plan["raw_rows"].extend(rows)
+    return None
 
 
-def upload_to_halls(plan: dict, groups: List[Tuple[str, List[Tuple[str, bytes]]]]) -> None:
+def upload_to_halls(plan: dict, groups: List[Tuple[str, List[Tuple[str, bytes]]]],
+                    replace: bool = False) -> Optional[dict]:
     """Indlæser filer i flere opvisningshaller på én gang ("Lav opvarmningsplan"
     på Kom i gang). groups: [(hal, [(filnavn, indhold)])]. Er blot én fil
-    ugyldig, ændres planen slet ikke."""
+    ugyldig, ændres planen slet ikke. En gemt plan åbnes som i upload()."""
     if not any(files for _, files in groups):
         raise ActionError("Læg mindst én Excel-fil klar under en opvisningshal")
+    opened = _open_saved(plan, [f for _, files in groups for f in files], replace)
+    if opened is not None:
+        return opened
     trial = copy.deepcopy(plan)
     for hal, files in groups:
         if not (hal or "").strip():
@@ -291,6 +356,7 @@ def upload_to_halls(plan: dict, groups: List[Tuple[str, List[Tuple[str, bytes]]]
         upload(trial, files, hal)
     plan.clear()
     plan.update(trial)
+    return None
 
 
 def patch_row(plan: dict, row_id: str, field: str, value=None) -> None:

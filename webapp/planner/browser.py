@@ -31,8 +31,11 @@ def _plan(plan_json: str) -> dict:
     return actions.import_plan(plan_json) if plan_json else actions.start_plan()
 
 
-def _result(plan: dict) -> str:
-    return _dump({"ok": True, "plan": plan, "payload": actions.payload(plan)})
+def _result(plan: dict, opened=None) -> str:
+    out = {"ok": True, "plan": plan, "payload": actions.payload(plan)}
+    if opened:
+        out["opened"] = opened   # en gemt plan blev åbnet
+    return _dump(out)
 
 
 def _error(e: actions.ActionError) -> str:
@@ -78,22 +81,21 @@ def call(plan_json: str, name: str, args_json: str) -> str:
 
 
 @_safe
-def upload_files(plan_json: str, paths_json: str, show_hal: str) -> str:
+def upload_files(plan_json: str, paths_json: str, show_hal: str, replace: bool = False,
+                 saved_only: bool = False) -> str:
     plan = _plan(plan_json)
     files = [(Path(p).name, Path(p).read_bytes()) for p in json.loads(paths_json)]
-    actions.upload(plan, files, show_hal or None)
-    return _result(plan)
+    return _result(plan, actions.upload(plan, files, show_hal or None, bool(replace), bool(saved_only)))
 
 
 @_safe
-def upload_files_to_halls(plan_json: str, items_json: str) -> str:
+def upload_files_to_halls(plan_json: str, items_json: str, replace: bool = False) -> str:
     """items: [[sti, hal], ...] — filerne lægges i hver deres hal på én gang."""
     plan = _plan(plan_json)
     groups = {}
     for path, hal in json.loads(items_json):
         groups.setdefault(hal, []).append((Path(path).name, Path(path).read_bytes()))
-    actions.upload_to_halls(plan, list(groups.items()))
-    return _result(plan)
+    return _result(plan, actions.upload_to_halls(plan, list(groups.items()), bool(replace)))
 
 
 @_safe

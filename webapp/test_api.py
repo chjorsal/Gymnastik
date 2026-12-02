@@ -139,6 +139,36 @@ def run():
         status, _ = req("GET", "/vejledning.html")
         check("the guide page is served", status == 200)
 
+        # ---------- Gemt plan i Excel-filen ----------
+        req("POST", "/api/halls/warmup", {"name": "Gemt sal"})
+        status, saved_x = req("GET", "/api/export.xlsx")
+        saved_state = state()
+        req("POST", "/api/halls/warmup", {"name": "Efter hentning"})
+
+        def send_saved(extra=()):
+            raw = multipart([("files", "gemt.xlsx", saved_x), *extra])
+            return req("POST", "/api/upload", raw=raw,
+                       headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+        status, body = send_saved()
+        check("opening a saved plan over a plan with content asks first (409)",
+              status == 409 and "erstatte" in json.loads(body)["error"], (status, body[:120]))
+        check("the 409 changed nothing", "Efter hentning" in state()["warmupHalls"])
+        status, body = send_saved([("replace", None, b"true")])
+        res = json.loads(body) if status == 200 else {}
+        check("replace=true opens the saved plan and says so",
+              status == 200 and res.get("opened") == {"filename": "gemt.xlsx", "changedInExcel": False}
+              and res["warmupHalls"] == saved_state["warmupHalls"], body[:200])
+        status, body = req("POST", "/api/undo")
+        check("undo after opening brings the previous plan back",
+              status == 200 and "Efter hentning" in json.loads(body)["warmupHalls"])
+        raw = multipart([("files", "hold.xlsx", excel_bytes(["Nyt hold"])), ("saved_only", None, b"true")])
+        status, body = req("POST", "/api/upload", raw=raw,
+                           headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+        check("Åbn plan with a team list -> 400, nothing read",
+              status == 400 and "Indlæs Excel-fil" in json.loads(body)["error"]
+              and "Nyt hold" not in [r["hold"] for r in state()["rows"]], body[:200])
+        check("a normal state answer has no 'opened' key", "opened" not in state())
+
         # ---------- Andre hjemmesider må ikke bruge den lokale server ----------
         req("POST", "/api/halls/warmup", {"name": "Før angreb"})
         json_h = {"Content-Type": "application/json"}

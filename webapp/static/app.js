@@ -284,12 +284,9 @@ async function init() {
   document.querySelectorAll(".add-special").forEach((btn) => {
     btn.addEventListener("click", () => onAddSpecial(btn.dataset.type));
   });
+  setupOpenDialog();
   if (Api.mode === "browser") {
     document.getElementById("data-section").classList.remove("hidden");
-    const planInput = document.getElementById("plan-file-input");
-    document.getElementById("btn-save-plan").addEventListener("click", () => handle(Api.savePlanFile()));
-    document.getElementById("btn-open-plan").addEventListener("click", () => planInput.click());
-    planInput.addEventListener("change", () => onOpenPlan(planInput));
     document.getElementById("btn-clear-data").addEventListener("click", () => {
       if (!confirm("Slet planen og alle haller fra denne browser? Det kan ikke fortrydes.")) return;
       Api.clearAllData();
@@ -367,10 +364,10 @@ async function onMakePlan() {
   const btn = document.getElementById("btn-make-plan");
   btn.disabled = true;
   const before = STATE;
-  STATE = await handle(Api.uploadToHalls(items));
+  STATE = await askReplace((opts) => Api.uploadToHalls(items, opts));
   if (STATE !== before) {
     pendingFiles.clear();
-    selectHal(items[0].hal);
+    if (!afterOpened()) selectHal(items[0].hal);
   }
   render();
 }
@@ -389,19 +386,91 @@ async function uploadFiles(files, hal) {
   document.getElementById("file-input").value = "";
   if (!xlsx.length) return;
   const before = STATE;
-  STATE = await handle(Api.upload(xlsx, hal));
-  const landed = hal || (STATE.showHalls[0] && STATE.showHalls[0].name);
-  if (STATE !== before && landed) selectHal(landed);
+  STATE = await askReplace((opts) => Api.upload(xlsx, hal, opts));
+  if (STATE !== before && !afterOpened()) {
+    const landed = hal || (STATE.showHalls[0] && STATE.showHalls[0].name);
+    if (landed) selectHal(landed);
+  }
   render();
 }
 
-async function onOpenPlan(input) {
-  const file = input.files[0];
-  input.value = "";
-  if (!file) return;
-  if (STATE.rows.length && !confirm("Erstat den nuværende plan med planen fra filen?")) return;
-  STATE = await handle(Api.openPlanFile(await file.text()));
+// ---------- Åbn en gemt plan ----------
+
+// Er filen en gemt plan, og har man allerede en plan, svarer planlæggeren
+// med et spørgsmål (409). Så spørges brugeren, og filen sendes igen.
+async function askReplace(send) {
+  try {
+    return await send({});
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 409) {
+      if (!confirm(e.message)) return STATE;
+      return handle(send({ replace: true }));
+    }
+    alert(e instanceof ApiError ? e.message : `Noget gik galt: ${e.message || e}`);
+    return STATE;
+  }
+}
+
+// Efter en gemt plan er åbnet: vis overblikket og en besked. false hvis
+// svaret ikke var en åbnet plan.
+function afterOpened() {
+  const opened = STATE.opened;
+  if (!opened) return false;
+  delete STATE.opened;
+  pendingFiles.clear();
+  clearSelection();
+  tlSelected = null;
   selectHal(STATE.showHalls.length ? STATE.showHalls[0].name : null);
+  currentView = "oversigt";
+  showOpenNotice(opened);
+  return true;
+}
+
+function showOpenNotice({ filename, changedInExcel }) {
+  const box = document.getElementById("open-notice");
+  box.replaceChildren();
+  box.classList.toggle("warn", !!changedInExcel);
+  const text = document.createElement("div");
+  const title = document.createElement("strong");
+  title.textContent = `Planen fra ${filename} er åbnet.`;
+  text.appendChild(title);
+  const p = document.createElement("p");
+  p.textContent = changedInExcel
+    ? "Filen er rettet i Excel, efter den blev hentet. De rettelser er ikke kommet med. Lav dem her i stedet."
+    : "Du kan arbejde videre, hvor planen slap.";
+  if (STATE.canUndo) p.textContent += " Vil du tilbage til den plan, du havde før? Tryk Fortryd.";
+  text.appendChild(p);
+  box.appendChild(text);
+  box.appendChild(iconButton("close", "Luk beskeden", () => box.classList.add("hidden"), "open-notice-close"));
+  box.classList.remove("hidden");
+}
+
+function setupOpenDialog() {
+  const dialog = document.getElementById("open-dialog");
+  const modal = bootstrap.Modal.getOrCreateInstance(dialog);
+  const input = document.getElementById("open-file-input");
+  document.querySelectorAll(".js-open-plan").forEach((btn) => btn.addEventListener("click", () => modal.show()));
+  document.getElementById("btn-open-choose").addEventListener("click", () => input.click());
+  input.addEventListener("change", async () => {
+    const file = input.files[0];
+    input.value = "";
+    if (!file) return;
+    modal.hide();
+    await openPlanFile(file);
+  });
+}
+
+async function openPlanFile(file) {
+  const before = STATE;
+  if (file.name.toLowerCase().endsWith(".json")) {
+    // Gammel plan gemt som .json, fra før planen kom med i Excel-filen.
+    if (STATE.rows.length && !confirm("Vil du erstatte den plan, du arbejder på nu, med planen fra filen?")) return;
+    STATE = await handle(Api.openPlanFile(await file.text()));
+    if (STATE !== before) STATE.opened = { filename: file.name, changedInExcel: false };
+  } else {
+    STATE = await askReplace((opts) => Api.upload([file], null, { ...opts, savedOnly: true }));
+  }
+  if (STATE !== before) afterOpened();
   render();
 }
 

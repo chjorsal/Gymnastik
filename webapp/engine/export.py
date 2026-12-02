@@ -6,6 +6,7 @@ from typing import List, Optional
 import pandas as pd
 from openpyxl.styles import Font, PatternFill
 
+from . import saved
 from .values import fmt_time
 
 EXPORT_COLS = [
@@ -95,9 +96,12 @@ def _style_output_sheet(ws) -> None:
             status_cell.font = font
 
 
-def build_workbook(df_all: pd.DataFrame, show_halls: Optional[List[str]] = None) -> BytesIO:
+def build_workbook(df_all: pd.DataFrame, show_halls: Optional[List[str]] = None,
+                   plan_text: Optional[str] = None) -> BytesIO:
     """show_halls: opvisningshallernes navne i den rækkefølge, deres ark skal
-    stå i. Udelades den, bruges rækkefølgen hallerne optræder i data."""
+    stå i. Udelades den, bruges rækkefølgen hallerne optræder i data.
+    plan_text: hele planen som tekst; lægges i et skjult ark, så filen kan
+    åbnes igen i Stævneplanlægger (se saved.py)."""
     out = df_all.copy()
     out["OpvisningTid"] = out["OpvisningStart"].apply(fmt_time)
     out["OpvarmningStartTid"] = out["OpvarmningStart"].apply(fmt_time)
@@ -109,7 +113,7 @@ def build_workbook(df_all: pd.DataFrame, show_halls: Optional[List[str]] = None)
 
     if show_halls is None:
         show_halls = list(dict.fromkeys(out["OpvisningHal"].dropna()))
-    used = {"output", "opvarmningplan", "mangler opvarmning"}
+    used = {"output", "opvarmningplan", "mangler opvarmning", saved.SHEET.lower()}
 
     buf = BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as writer:
@@ -143,6 +147,8 @@ def build_workbook(df_all: pd.DataFrame, show_halls: Optional[List[str]] = None)
         _style_output_sheet(writer.sheets["Output"])
         for ws in writer.sheets.values():
             _text_not_formulas(ws)
+        if plan_text is not None:
+            saved.embed(writer.book, plan_text)
 
     buf.seek(0)
     return buf

@@ -843,6 +843,86 @@ def run():
     check("'Tak for i dag' lasts 10 min by default",
           next(r for r in specials if r["hold"] == "Tak for i dag")["varighed"] == 10)
 
+    # ---------- gemt plan i Excel-filen (Hent planen -> Åbn plan) ----------
+    import openpyxl as _oxl
+    sp = plan_with_halls()
+    actions.upload(sp, [("d.xlsx", excel_bytes([(f"Hold {i}", 8) for i in range(6)] + [("=HYPERLINK(\"x\")", 5)]))],
+                   show_hal="Sal A")
+    actions.add_special_row(sp, "Sal A", "tak_for_i_dag")
+    actions.set_show_hall_start_time(sp, "Sal A", "10:15")
+    saved_x = actions.export_xlsx(sp)
+    wb = _oxl.load_workbook(BytesIO(saved_x))
+    check("the export has a very hidden sheet with the plan",
+          "Stævneplanlægger" in wb.sheetnames and wb["Stævneplanlægger"].sheet_state == "veryHidden", wb.sheetnames)
+    check("the hidden sheet holds only text, never a formula",
+          all(c.data_type == "s" for row in wb["Stævneplanlægger"].iter_rows() for c in row if c.value is not None))
+    check("the visible sheets come first, the hidden plan sheet last",
+          wb.sheetnames[0] == "Opvisning Sal A" and "Output" in wb.sheetnames and wb.sheetnames[-1] == "Stævneplanlægger"
+          and all(ws.sheet_state == "visible" for ws in wb.worksheets[:-1]), wb.sheetnames)
+
+    fresh = actions.start_plan()
+    opened = actions.upload(fresh, [("Lørdag.xlsx", saved_x)])
+    check("opening the export in a fresh plan gives the exact same plan",
+          fresh == sp and opened == {"filename": "Lørdag.xlsx", "changedInExcel": False}, opened)
+    check("the reopened plan computes the same view", actions.payload(fresh) == actions.payload(sp))
+
+    busy = plan_with_halls()
+    actions.upload(busy, [("b.xlsx", excel_bytes(["Andet hold"]))], show_hal="Sal A")
+    before = copy.deepcopy(busy)
+    err = raises(lambda: actions.upload(busy, [("p.xlsx", saved_x)]), actions.REPLACE_STATUS)
+    check("opening over an existing plan asks first (409) and changes nothing",
+          err is not None and "erstatte" in err.message and busy == before)
+    actions.upload(busy, [("p.xlsx", saved_x)], replace=True)
+    check("with replace=True the saved plan replaces the old one", busy == sp)
+    same = copy.deepcopy(sp)
+    check("opening the same plan again needs no question",
+          actions.upload(same, [("p.xlsx", saved_x)]) is not None and same == sp)
+    err = raises(lambda: actions.upload(actions.start_plan(), [("p.xlsx", saved_x), ("h.xlsx", excel_bytes(["A"]))]), 400)
+    check("a saved plan together with other files is refused", err is not None and "for sig selv" in err.message)
+    mh = actions.start_plan()
+    check("a saved plan dropped on Kom i gang is opened too",
+          actions.upload_to_halls(mh, [("Hal 1", [("p.xlsx", saved_x)])]) is not None and mh == sp)
+    team_plan = actions.start_plan()
+    check("a normal team list is still read as teams",
+          actions.upload(team_plan, [("h.xlsx", excel_bytes(["A", "B"]))]) is None and len(team_plan["raw_rows"]) == 2)
+    so = actions.start_plan()
+    err = raises(lambda: actions.upload(so, [("h.xlsx", excel_bytes(["A"]))], saved_only=True), 400)
+    check("Åbn plan refuses a team list instead of reading it",
+          err is not None and "Indlæs Excel-fil" in err.message and so == actions.start_plan())
+
+    resaved = BytesIO()
+    _oxl.load_workbook(BytesIO(saved_x)).save(resaved)
+    check("a file saved again without changes is not reported as changed",
+          actions.upload(actions.start_plan(), [("p.xlsx", resaved.getvalue())])["changedInExcel"] is False)
+    wb = _oxl.load_workbook(BytesIO(saved_x))
+    wb["Opvisning Sal A"]["A2"] = "Rettet i Excel"
+    edited = BytesIO()
+    wb.save(edited)
+    ed = actions.start_plan()
+    res = actions.upload(ed, [("p.xlsx", edited.getvalue())])
+    check("an edit in Excel is reported, and the plan is opened as it was saved",
+          res["changedInExcel"] is True and ed == sp, res)
+    wb = _oxl.load_workbook(BytesIO(saved_x))
+    wb["Stævneplanlægger"]["A3"] = "{ødelagt"
+    broken = BytesIO()
+    wb.save(broken)
+    err = raises(lambda: actions.upload(actions.start_plan(), [("p.xlsx", broken.getvalue())]), 400)
+    check("a damaged hidden plan gives a Danish error", err is not None and "beskadiget" in err.message)
+    wb = _oxl.load_workbook(BytesIO(saved_x))
+    wb["Stævneplanlægger"]["A1"] = "noget andet"
+    other = BytesIO()
+    wb.save(other)
+    check("a sheet with the same name but without the marker is not taken as a plan",
+          actions.engine.saved.read(other.getvalue()) is None)
+    big = actions.start_plan()
+    actions.upload(big, [("big.xlsx", excel_bytes([(f"Hold med et langt navn nummer {i} " + "x" * 80, 5)
+                                                   for i in range(400)]))])
+    big_x = actions.export_xlsx(big)
+    reopened = actions.start_plan()
+    actions.upload(reopened, [("big.xlsx", big_x)])
+    check("a big plan (over one Excel cell of text) survives the round trip", reopened == big,
+          len(json.dumps(big)))
+
     # ---------- browser-bro (planner.browser) ----------
     import os
     import tempfile
@@ -914,6 +994,23 @@ def run():
     check("bridge import_plan rejects bad file", res == {"ok": False, "error": "Filen er ikke en gyldig plan.", "status": 400})
     res = json.loads(browser.import_plan(plan_json))
     check("bridge import_plan accepts a saved plan", res["ok"] and res["plan"]["warmup_halls"] == ["Varm 1"])
+
+    saved_path = os.path.join(tmpdir, "gemt.xlsx")
+    with open(saved_path, "wb") as f:
+        f.write(saved_x)
+    res = json.loads(browser.upload_files("", json.dumps([saved_path]), ""))
+    check("bridge upload_files opens a saved plan and says so",
+          res["ok"] and res["plan"] == sp and res["opened"] == {"filename": "gemt.xlsx", "changedInExcel": False}, res.get("error"))
+    res = json.loads(browser.upload_files(json.dumps(busy_plan := before), json.dumps([saved_path]), ""))
+    check("bridge upload_files asks before replacing (409)", res["ok"] is False and res["status"] == 409, res)
+    res = json.loads(browser.upload_files(json.dumps(busy_plan), json.dumps([saved_path]), "", True))
+    check("bridge upload_files replaces with replace=True", res["ok"] and res["plan"] == sp)
+    res = json.loads(browser.upload_files("", json.dumps([path]), "", False, True))
+    check("bridge upload_files with saved_only refuses a team list", res["ok"] is False and res["status"] == 400)
+    res = json.loads(browser.upload_files_to_halls("", json.dumps([[saved_path, "Hal 1"]])))
+    check("bridge upload_files_to_halls opens a saved plan", res["ok"] and res["opened"]["filename"] == "gemt.xlsx")
+    check("a normal upload has no 'opened' key",
+          "opened" not in json.loads(browser.upload_files("", json.dumps([path]), "")))
 
     return summary()
 
