@@ -84,6 +84,14 @@ def run():
     err = raises(lambda: actions.upload(plan, [("ok.xlsx", excel_bytes([("X", 5)])), ("skrald.xlsx", b"ikke excel")]), 400)
     check("invalid file -> ActionError naming the file", err is not None and "skrald.xlsx" in err.message, err and err.message)
     check("invalid file in a batch leaves plan unchanged", plan == before)
+    import pandas as pd
+    from io import BytesIO
+    buf = BytesIO()
+    pd.DataFrame({"Navn": ["Ole"], "Telefon": ["12345678"]}).to_excel(buf, index=False)
+    err = raises(lambda: actions.upload(plan, [("liste.xlsx", buf.getvalue())]), 400)
+    check("Excel file without Holdnavn/Forening -> clear message, not 'gyldig Excel-fil'",
+          err is not None and "Fandt ingen kolonne" in err.message and "gyldig Excel-fil" not in err.message
+          and plan == before, err and err.message)
 
     plan2 = actions.new_plan()
     actions.upload(plan2, [("202609554902_Lørdag_Arena_færdig.xlsx", excel_bytes([("A", 10)]))])

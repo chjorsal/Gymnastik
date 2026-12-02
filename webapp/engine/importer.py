@@ -40,12 +40,38 @@ def clean_hal_name(raw: str) -> str:
     return cleaned or raw
 
 
+class MissingColumns(ValueError):
+    """Filen er en Excel-fil, men ikke et program: der er ingen kolonne med
+    holdenes navne. Beskeden kan vises til brugeren, som den er."""
+
+
+_KNOWN_COLUMNS = {"tid", "varighed", "forening", "holdnavn", "kommentar", "antal deltagere", "holdtype", "alder"}
+_HEADER_SEARCH_ROWS = 15
+
+
+def _header_row(content: bytes) -> int:
+    """Rækken med kolonneoverskrifterne. Mange programmer har en titel øverst
+    (fx 'LØRDAG ARENA'), så overskrifterne står først længere nede. Den
+    første række med mindst to kendte overskrifter bruges; findes ingen,
+    bruges første række som før."""
+    top = pd.read_excel(BytesIO(content), header=None, nrows=_HEADER_SEARCH_ROWS)
+    for i, row in top.iterrows():
+        names = {str(v).strip().lower() for v in row if not pd.isna(v)}
+        if len(names & _KNOWN_COLUMNS) >= 2:
+            return int(i)
+    return 0
+
+
 def load_excel_bytes(filename: str, content: bytes, show_hal: str, start_order: int) -> Tuple[List[dict], Optional[str]]:
     """Læser en uploadet Excel-fil og returnerer (rå rækker, forslag til
     hallens startklokkeslæt ud fra første rækkes 'Tid'-kolonne, hvis den
     findes)."""
-    df = pd.read_excel(BytesIO(content))
+    df = pd.read_excel(BytesIO(content), header=_header_row(content))
     df.columns = [str(c).strip() for c in df.columns]
+    if "Holdnavn" not in df.columns and "Forening" not in df.columns:
+        raise MissingColumns(
+            f"Fandt ingen kolonne 'Holdnavn' eller 'Forening' i '{filename}'. Filen skal have en række "
+            "med overskrifter som Tid, Varighed, Forening og Holdnavn.")
 
     rows = []
     suggested_start = None

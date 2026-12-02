@@ -508,6 +508,47 @@ def run():
     check("config: 25 min total early limit", engine.MAX_EARLY_TOTAL_MIN == 25)
 
     # ============================================================
+    # Excel import: a title above the column headers
+    # ============================================================
+    from io import BytesIO
+    from openpyxl import Workbook
+
+    def sheet(rows):
+        wb = Workbook()
+        ws = wb.active
+        for r in rows:
+            ws.append(r)
+        buf = BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
+
+    header = ["Tid", "Varighed", "Forening", "Holdnavn", "Kommentar"]
+    body = [["08:30", 30, "Dørene åbner", None, None],
+            ["09:15", 35, "Vestbirk Efterskole", "Vestbirk Efterskole", "FØR 13"],
+            ["09:50", 8, "ASG", "ASG Classic", None]]
+    names = lambda rows: [r["Hold"] for r in rows]
+
+    rows, start = engine.load_excel_bytes("a.xlsx", sheet([header] + body), "Arena", 0)
+    check("import: headers in the first row", names(rows) == ["Dørene åbner", "Vestbirk Efterskole", "ASG Classic"]
+          and start == "08:30", (names(rows), start))
+    rows, start = engine.load_excel_bytes("a.xlsx", sheet([["LØRDAG ARENA"], header] + body), "Arena", 0)
+    check("import: a title row above the headers is skipped",
+          names(rows) == ["Dørene åbner", "Vestbirk Efterskole", "ASG Classic"] and start == "08:30"
+          and [r["Type"] for r in rows].count("hold") == 2 and rows[1]["Kommentar"] == "FØR 13", (names(rows), start))
+    rows, _ = engine.load_excel_bytes("a.xlsx", sheet([["LØRDAG ARENA"], [], ["Opdateret 1/2"], header] + body), "Arena", 0)
+    check("import: several title and blank rows above the headers are skipped",
+          names(rows) == ["Dørene åbner", "Vestbirk Efterskole", "ASG Classic"], names(rows))
+    rows, _ = engine.load_excel_bytes("a.xlsx", sheet([["Holdnavn"], ["Hold A"], ["Hold B"]]), "Arena", 0)
+    check("import: a file with only a Holdnavn column still works", names(rows) == ["Hold A", "Hold B"], names(rows))
+    try:
+        engine.load_excel_bytes("liste.xlsx", sheet([["Navn", "Telefon"], ["Ole", "12345678"]]), "Arena", 0)
+        err = None
+    except engine.MissingColumns as e:
+        err = str(e)
+    check("import: no Holdnavn or Forening column -> MissingColumns naming the file",
+          err is not None and "Holdnavn" in err and "liste.xlsx" in err, err)
+
+    # ============================================================
     # summary
     # ============================================================
     return summary()
