@@ -318,6 +318,8 @@ def upload(plan: dict, files: List[Tuple[str, bytes]], show_hal: Optional[str] =
     for filename, content in files:
         try:
             loaded.append(engine.load_excel_bytes(filename, content, hal_name, 0))
+        except engine.MissingColumns as e:
+            raise ActionError(str(e))
         except Exception as e:
             raise ActionError(f"Kunne ikke læse '{filename}' — er det en gyldig Excel-fil (.xlsx)? ({e})")
 
