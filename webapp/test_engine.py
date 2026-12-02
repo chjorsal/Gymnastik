@@ -44,6 +44,10 @@ def run():
         engine.clean_hal_name("Hal_3_A") == "Hal 3 A",
     )
     check("clean_hal_name preserves already-clean name", engine.clean_hal_name("Hal 3 A") == "Hal 3 A")
+    check("clean_hal_name drops 'program' from 'LØRDAG - program - ARENA'",
+          [engine.clean_hal_name(n) for n in ("LØRDAG - program - ARENA", "LØRDAG - program - HAL 2", "Tidsplan_Arena")]
+          == ["ARENA", "HAL 2", "Arena"],
+          [engine.clean_hal_name(n) for n in ("LØRDAG - program - ARENA", "LØRDAG - program - HAL 2", "Tidsplan_Arena")])
     check("clean_hal_name empty -> empty", engine.clean_hal_name("") == "")
     check("clean_hal_name None -> empty", engine.clean_hal_name(None) == "")
     check(
@@ -523,7 +527,7 @@ def run():
         return buf.getvalue()
 
     header = ["Tid", "Varighed", "Forening", "Holdnavn", "Kommentar"]
-    body = [["08:30", 30, "Dørene åbner", None, None],
+    body = [["08:30", 45, "Dørene åbner", None, None],
             ["09:15", 35, "Vestbirk Efterskole", "Vestbirk Efterskole", "FØR 13"],
             ["09:50", 8, "ASG", "ASG Classic", None]]
     names = lambda rows: [r["Hold"] for r in rows]
@@ -547,6 +551,71 @@ def run():
         err = str(e)
     check("import: no Holdnavn or Forening column -> MissingColumns naming the file",
           err is not None and "Holdnavn" in err and "liste.xlsx" in err, err)
+
+    # Real files vary: other spellings, sheets, blank rows, totals and gaps.
+    H = header
+    A = [["09:00", 15, None, "Faneindmarch", None], ["09:15", 8, "Klub A", "Hold A", None],
+         ["09:23", 8, "Klub B", "Hold B", "ønske"]]
+    plain = ["Faneindmarch", "Hold A", "Hold B"]
+
+    def book(sheets):
+        wb = Workbook()
+        wb.remove(wb.active)
+        for title, rws in sheets:
+            ws = wb.create_sheet(title)
+            for r in rws:
+                ws.append(r)
+        buf = BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
+
+    def load(data):
+        return engine.load_excel_bytes("p.xlsx", data, "Arena", 0)
+
+    rows, _ = load(sheet([H, A[0], A[1], [None] * 5, ["", "", "", "", ""], A[2]]))
+    check("import: blank rows in the middle are skipped, not 10-min items", names(rows) == plain, names(rows))
+    for desc, hdr in [("UPPER CASE", [h.upper() for h in H]),
+                      ("'Hold navn' with a space", ["Tid", "Varighed", "Forening", "Hold navn", "Kommentar"]),
+                      ("a colon after each header", [h + ":" for h in H]),
+                      ("other words (Klokkeslæt, Minutter, Klub, Hold, Bemærkninger)",
+                       ["Klokkeslæt", "Minutter", "Klub", "Hold", "Bemærkninger"])]:
+        rows, start = load(sheet([hdr] + A))
+        check(f"import: headers in {desc} are recognised",
+              names(rows) == plain and start == "09:00" and rows[2]["Kommentar"] == "ønske"
+              and rows[1]["Varighed"] == 8, (names(rows), start))
+    rows, _ = load(sheet([["Hold"], H] + A))
+    check("import: a title that is just 'Hold' is not taken for the headers", names(rows) == plain, names(rows))
+    rows, _ = load(sheet([["Tid", "Hold", "Varighed", "Holdnavn"], ["09:00", "Spring", 8, "Hold A"]]))
+    check("import: with both 'Hold' and 'Holdnavn', Holdnavn is used for the name", names(rows) == ["Hold A"], names(rows))
+    rows, _ = load(book([("Forside", [["Stævne 2027"], ["Arrangør", "DGI"]]), ("Program", [H] + A)]))
+    check("import: the programme on a later sheet is found", names(rows) == plain, names(rows))
+    rows, _ = load(sheet([H] + A + [[None, 31, None, "I alt", None]]))
+    check("import: a total row (I alt) at the bottom is not a team", names(rows) == plain, names(rows))
+    rows, _ = load(sheet([H, ["09:00", "8 min", "K", "Hold A", None], ["09:08", 7.5, "K", "Hold B", None]]))
+    check("import: duration '8 min' and 7.5 are read as 8 minutes", [r["Varighed"] for r in rows] == [8, 8],
+          [r["Varighed"] for r in rows])
+    from datetime import time as clock
+    rows, start = load(sheet([H, [clock(9, 0), 15, None, "Faneindmarch", None], [clock(9, 15), 8, "K", "Hold A", None]]))
+    check("import: Excel time cells in Tid work", start == "09:00" and names(rows) == ["Faneindmarch", "Hold A"],
+          (start, names(rows)))
+    rows, start = load(sheet([H, ["11:50", 10, "K", "Hold A", None], ["12:30", 8, "K", "Hold B", None],
+                              [None, 8, "K", "Hold C", None], ["12:50", 8, "K", "Hold D", None]]))
+    check("import: a gap in the file's times becomes a pause, so the times match the file",
+          [(r["Hold"], r["Type"], r["Varighed"]) for r in rows]
+          == [("Hold A", "hold", 10), ("Pause", "pause", 30), ("Hold B", "hold", 8), ("Hold C", "hold", 8),
+              ("Pause", "pause", 4), ("Hold D", "hold", 8)]
+          and rows[1]["Kommentar"] == "Hul i programmet i Excel-filen", [(r["Hold"], r["Varighed"]) for r in rows])
+    df = engine.build_dataframe(rows, [{"name": "Arena", "startTime": start}])
+    times = [t.strftime("%H:%M") for t in df.sort_values("Order")["OpvisningStart"]]
+    check("import: with the pause, the planner's times are the file's times",
+          [times[0], times[2], times[5]] == ["11:50", "12:30", "12:50"], times)
+    rows, _ = load(sheet([H, ["11:50", 10, "K", "Hold A", None], ["11:55", 8, "K", "Hold B", None]]))
+    check("import: a time earlier than expected (overlap in the file) adds nothing", names(rows) == ["Hold A", "Hold B"])
+    rows, _ = load(sheet([H, ["23:50", 10, "K", "Hold A", None], ["00:10", 8, "K", "Hold B", None]]))
+    check("import: a gap across midnight is a 10-min pause", [r["Varighed"] for r in rows] == [10, 10, 8],
+          [r["Varighed"] for r in rows])
+    rows, _ = load(sheet([H, ["09:00", 10, "K", "Hold A", None], ["17:00", 8, "K", "Hold B", None]]))
+    check("import: a jump of more than 6 hours is not made into a pause", names(rows) == ["Hold A", "Hold B"])
 
     # ============================================================
     # summary

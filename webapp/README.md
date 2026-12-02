@@ -24,6 +24,12 @@ python app.py
    **Indlæs Excel** lægger filen i den hal, der er åben under Program (ellers
    den første; findes der ingen, oprettes Hal 1). En tom hal får starttiden
    fra filens første `Tid`, medmindre du selv har skrevet en.
+   Overskrifterne findes, selvom der står en titel over dem, og stavemåden er
+   fri (`HOLDNAVN`, `Hold navn`, `Holdnavn:`, `Klub`, `Klokkeslæt` …). Er
+   programmet på et senere ark, findes det også. Tomme rækker og en `I alt`-
+   række springes over, og et hul i `Tid`-kolonnen (fx frokost uden en række)
+   bliver til en pause, så tiderne passer med filen. En fil uden hold afvises
+   med en besked.
 3. **Opvisningstiden beregnes automatisk**: for hver opvisningshal lægges
    varighederne sammen i rækkefølge, startende fra hallens startklokkeslæt
    (fx start kl. 9:00, første punkt tager 30 min → næste punkt er kl. 9:30).

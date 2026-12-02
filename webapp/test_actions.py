@@ -92,6 +92,34 @@ def run():
     check("Excel file without Holdnavn/Forening -> clear message, not 'gyldig Excel-fil'",
           err is not None and "Fandt ingen kolonne" in err.message and "gyldig Excel-fil" not in err.message
           and plan == before, err and err.message)
+    for desc, frame in [("only headers", {"Tid": [], "Holdnavn": []}),
+                        ("only a pause", {"Tid": ["09:00"], "Holdnavn": ["Pause"], "Varighed": [15]}),
+                        ("empty name cells", {"Tid": ["09:00", ""], "Holdnavn": ["", ""], "Varighed": [8, 8]})]:
+        buf = BytesIO()
+        pd.DataFrame(frame).to_excel(buf, index=False)
+        err = raises(lambda: actions.upload(plan, [("tom.xlsx", buf.getvalue())]), 400)
+        check(f"Excel file with no teams ({desc}) -> 'Fandt ingen hold', plan unchanged",
+              err is not None and "Fandt ingen hold i 'tom.xlsx'" in err.message and plan == before,
+              err and err.message)
+        err = raises(lambda: actions.upload_to_halls(plan, [("Sal A", [("tom.xlsx", buf.getvalue())])]), 400)
+        check(f"... also through Lav opvarmningsplan ({desc})",
+              err is not None and "Fandt ingen hold" in err.message and plan == before, err and err.message)
+
+    # A hall left with nameless rows by the old title-row bug is cleared on the next upload.
+    junk = actions.new_plan()
+    junk["show_halls"] = [{"name": "Arena", "startTime": "09:00"}, {"name": "Hal 2", "startTime": "09:00"}]
+    junk["raw_rows"] = ([actions.engine.new_row("", "andet", "Arena", 10, i) for i in range(5)]
+                        + [actions.engine.new_row("", "andet", "Hal 2", 10, 0),
+                           actions.engine.new_row("Pause", "pause", "Hal 2", 15, 1)])
+    actions.upload_to_halls(junk, [("Arena", [("a.xlsx", excel_bytes([("A1", 8)], start="08:30"))]),
+                                   ("Hal 2", [("b.xlsx", excel_bytes([("B1", 8)], start="10:00"))])])
+    arena = [r for r in junk["raw_rows"] if r["OpvisningHal"] == "Arena"]
+    hal2 = [r for r in junk["raw_rows"] if r["OpvisningHal"] == "Hal 2"]
+    check("a hall with only nameless rows (old bug) is cleared before the new file, and gets the file's start",
+          [r["Hold"] for r in arena] == ["A1"] and junk["show_halls"][0]["startTime"] == "08:30",
+          ([r["Hold"] for r in arena], junk["show_halls"][0]))
+    check("a hall that also has a real item keeps all its rows",
+          [r["Hold"] for r in hal2] == ["", "Pause", "B1"], [r["Hold"] for r in hal2])
 
     plan2 = actions.new_plan()
     actions.upload(plan2, [("202609554902_Lørdag_Arena_færdig.xlsx", excel_bytes([("A", 10)]))])

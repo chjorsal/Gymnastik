@@ -78,3 +78,35 @@ def excel_bytes(teams, start="09:00") -> bytes:
     buf = BytesIO()
     df.to_excel(buf, index=False)
     return buf.getvalue()
+
+
+def programme_bytes(title, items, start="08:30", gap_before=None):
+    """En programfil, som foreningerne sender den: en titel i første række,
+    overskrifterne i anden, Tid som tekst og tomme celler som "". items:
+    (forening, holdnavn, varighed, kommentar). gap_before: {indeks: minutter}
+    giver et hul i tiderne før det punkt (fx frokost uden en række)."""
+    from openpyxl import Workbook
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Tidsplan"
+    ws.append([title])
+    ws.append(["Tid", "Varighed", "Forening", "Holdnavn", "Kommentar"])
+    h, m = map(int, start.split(":"))
+    t = h * 60 + m
+    for i, (forening, holdnavn, varighed, kommentar) in enumerate(items):
+        t += (gap_before or {}).get(i, 0)
+        ws.append([f"{t // 60 % 24:02d}:{t % 60:02d}", varighed, forening or "", holdnavn or "", kommentar or ""])
+        t += varighed
+    buf = BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def programme_items(prefix, teams):
+    """Et typisk program: dørene åbner, faneindmarch, hold, pause, hold, tak
+    for i dag. Holdene hedder f"{prefix} hold {n}"."""
+    half = teams // 2
+    team = lambda n: (f"{prefix} forening {n}", f"{prefix} hold {n}", 8, "FØR 13" if n == 1 else "")
+    return ([("Dørene åbner", "", 30, ""), ("", "Faneindmarch og velkommen", 15, "")]
+            + [team(n) for n in range(1, half + 1)] + [("Pause", "", 15, "")]
+            + [team(n) for n in range(half + 1, teams + 1)] + [("Tak for i dag", "", 10, "")])

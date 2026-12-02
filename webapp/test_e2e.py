@@ -6,6 +6,8 @@ Browsertest med Playwright og Microsoft Edge.
 
 Kræver: pip install playwright   (bruger den installerede Edge; ingen download)
 """
+import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -949,6 +951,184 @@ def solve_tests(page, tmp):
           page.evaluate("() => STATE.rows.every(r => r.opvarmningMinOverride === null || r.opvarmningMinOverride >= 10)"))
 
 
+# ---------- Rigtige programfiler ----------
+
+ARENA_GAP = {7: 20}   # frokost: 20 min hul i tiderne før punkt 7 (uden en række for sig)
+
+
+def _file_times(items, start, gap_before=None):
+    """{holdnavn: 'HH:MM'} som i filen, inkl. hullerne."""
+    h, m = map(int, start.split(":"))
+    t, out = h * 60 + m, {}
+    for i, (_, holdnavn, varighed, _) in enumerate(items):
+        t += (gap_before or {}).get(i, 0)
+        out[holdnavn] = f"{t // 60 % 24:02d}:{t % 60:02d}"
+        t += varighed
+    return out
+
+
+def _fresh_page(browser, url, mode):
+    """En ny browser (tom localStorage) på Kom i gang. I serverudgaven
+    nulstilles serverens plan først."""
+    context = browser.new_context(viewport={"width": 1440, "height": 900}, accept_downloads=True)
+    page = context.new_page()
+    dialogs, errors = [], []
+    page.on("dialog", lambda d: (dialogs.append(d.message), d.accept()))
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(url)
+    page.wait_for_function("() => typeof STATE !== 'undefined' && STATE && STATE.showHalls", timeout=120_000)
+    if mode == "server":
+        api(page, "POST", "/api/reset")
+        refresh(page)
+    page.wait_for_selector("#onboarding:not(.hidden)", timeout=120_000)
+    return context, page, dialogs, errors
+
+
+def _setup_halls(page, names):
+    page.fill("#onb-warmup-form input", "Gymnastiksal")
+    page.press("#onb-warmup-form input", "Enter")
+    page.wait_for_function("() => STATE.warmupHalls.includes('Gymnastiksal')")
+    first = page.locator("#onb-show-list .hall-name-input").first
+    first.fill(names[0])
+    first.press("Enter")
+    page.wait_for_function(f"() => STATE.showHalls[0].name === {names[0]!r}")
+    for n, name in enumerate(names[1:], 2):
+        page.fill("#onb-show-form input >> nth=0", name)
+        page.click("#onb-show-form button")
+        page.wait_for_function(f"document.querySelectorAll('#onb-show-list li').length === {n}")
+
+
+def _choose(page, index, path):
+    """'vælg fil' under hal nr. index (0 = første), som en bruger gør det."""
+    with page.expect_file_chooser() as chooser:
+        page.locator("#onb-show-list .hall-drop").nth(index).click()
+    chooser.value.set_files(str(path))
+
+
+def _make_plan(page):
+    page.click("#btn-make-plan")
+    page.wait_for_selector("#overview-data:not(.hidden)", timeout=60_000)
+
+
+def real_file_tests(browser, url, tmp, mode):
+    """Programfiler som foreningerne sender dem (titel over overskrifterne,
+    Tid som tekst, tomme celler, pauser og et hul i tiderne), gennem Kom i
+    gang præcis som en bruger: navngiv hallerne, 'vælg fil', Lav
+    opvarmningsplan. Plus en fil uden hold og en gemt plan sendt videre."""
+    arena_items = testkit.programme_items("Arena", 12)
+    hal2_items = testkit.programme_items("Hal 2", 10)
+    arena = Path(tmp) / "LØRDAG - program - ARENA.xlsx"
+    hal2 = Path(tmp) / "LØRDAG - program - HAL 2.xlsx"
+    arena.write_bytes(testkit.programme_bytes("LØRDAG ARENA", arena_items, "08:30", ARENA_GAP))
+    hal2.write_bytes(testkit.programme_bytes("LØRDAG HAL 2", hal2_items, "09:00"))
+    empty = Path(tmp) / "uden hold.xlsx"
+    empty.write_bytes(testkit.programme_bytes("SØNDAG", [("Dørene åbner", "", 30, ""), ("Pause", "", 15, "")]))
+
+    context, page, dialogs, errors = _fresh_page(browser, url, mode)
+    _setup_halls(page, ["Arena", "Hal 2"])
+
+    _choose(page, 0, empty)
+    page.click("#btn-make-plan")
+    page.wait_for_function("() => document.querySelector('#btn-make-plan') && !document.querySelector('#btn-make-plan').disabled")
+    page.wait_for_timeout(300)
+    check("en fil uden hold giver beskeden 'Fandt ingen hold' og bliver på Kom i gang",
+          any("Fandt ingen hold i 'uden hold.xlsx'" in d for d in dialogs) and page.is_visible("#onboarding")
+          and page.evaluate("() => STATE.rows.length") == 0, dialogs[-1:])
+    check("filen uden hold ligger stadig klar, så den kan fjernes",
+          page.locator(".staged-file").all_inner_texts() == ["uden hold.xlsx"])
+    page.locator(".staged-file button").click()
+
+    _choose(page, 0, arena)
+    _choose(page, 1, hal2)
+    check("begge rigtige filer ligger klar under hver sin hal",
+          [page.locator("#onb-show-list li").nth(i).locator(".staged-file").count() for i in range(2)] == [1, 1])
+    _make_plan(page)
+    teams = page.evaluate("() => STATE.rows.filter(r => r.needsWarmup).map(r => [r.hold, r.opvisningHal, r.opvisningTid])")
+    check("rigtige programfiler med titelrække giver en plan med alle holdene (12 + 10)",
+          len(teams) == 22 and sum(h == "Arena" for _, h, _ in teams) == 12, len(teams))
+    check("hallerne får starttiden fra filerne (08:30 og 09:00)",
+          page.evaluate("() => STATE.showHalls.map(h => h.startTime)") == ["08:30", "09:00"],
+          page.evaluate("() => STATE.showHalls"))
+    want = {**_file_times(arena_items, "08:30", ARENA_GAP), **_file_times(hal2_items, "09:00")}
+    wrong = [(n, t, want.get(n)) for n, _, t in teams if want.get(n) != t]
+    check("hvert hold går på det klokkeslæt, der står i filen (også efter hullet ved frokost)", not wrong, wrong[:5])
+    names = page.evaluate("() => STATE.rows.map(r => r.hold)")
+    check("programpunkterne er med og ingen tomme rækker", "Dørene åbner" in names and "Pause" in names
+          and "" not in names, names[:6])
+    check("ingen JavaScript-fejl med de rigtige filer", not errors, errors)
+
+    # Planen sendes til en anden: Hent planen -> Åbn plan i en tom browser.
+    before = page.evaluate("() => STATE.rows.map(r => [r.hold, r.opvisningHal, r.opvisningTid, r.opvarmningStart || null])")
+    page.click("#btn-export")
+    page.wait_for_selector("#export-dialog.show")
+    page.fill("#export-name", "Lørdag til Mette")
+    with page.expect_download() as dl:
+        page.press("#export-name", "Enter")
+    sent = Path(tmp) / "Lørdag til Mette.xlsx"
+    dl.value.save_as(sent)
+    context.close()
+
+    context, page, dialogs, errors = _fresh_page(browser, url, mode)
+    page.click("#btn-open-welcome")
+    page.wait_for_selector("#open-dialog.show")
+    page.set_input_files("#open-file-input", str(sent))
+    page.wait_for_selector("#overview-data:not(.hidden)", timeout=60_000)
+    after = page.evaluate("() => STATE.rows.map(r => [r.hold, r.opvisningHal, r.opvisningTid, r.opvarmningStart || null])")
+    check("en plan fra rigtige filer, sendt videre, åbner med samme hold, tider og opvarmning",
+          after == before, [a for a in after if a not in before][:3])
+    check("ingen JavaScript-fejl, da planen blev åbnet", not errors, errors)
+    context.close()
+
+    if mode == "browser":
+        broken_state_test(browser, url, arena, hal2, arena_items)
+    own_files_test(browser, url, mode)
+
+
+def broken_state_test(browser, url, arena, hal2, arena_items):
+    """En browser, der stadig har planen fra før titel-rettelsen: hallerne
+    fyldt med rækker uden navn. Man skal kunne komme videre uden Slet alle data."""
+    from planner import actions
+    from engine import new_row
+    plan = actions.new_plan()
+    plan["warmup_halls"] = ["Gymnastiksal"]
+    plan["show_halls"] = [{"name": "Arena", "startTime": "09:00"}, {"name": "Hal 2", "startTime": "09:00"}]
+    plan["raw_rows"] = ([new_row("", "andet", "Arena", 10, i) for i in range(39)]
+                        + [new_row("", "andet", "Hal 2", 10, i) for i in range(34)])
+    context = browser.new_context(viewport={"width": 1440, "height": 900})
+    page = context.new_page()
+    page.on("dialog", lambda d: d.accept())
+    page.add_init_script(f"localStorage.setItem('opvarmning_plan_v1', {json.dumps(json.dumps(plan))})")
+    page.goto(url)
+    page.wait_for_selector("#onboarding:not(.hidden)", timeout=120_000)
+    check("en gammel plan med kun tomme rækker viser Kom i gang", page.evaluate("() => STATE.rows.length") == 73)
+    _choose(page, 0, arena)
+    _choose(page, 1, hal2)
+    _make_plan(page)
+    rows = page.evaluate("() => STATE.rows.map(r => [r.hold, r.opvisningHal, r.opvisningTid])")
+    first = next(t for n, h, t in rows if n == "Arena hold 1")
+    check("de gamle tomme rækker ryddes, og tiderne passer med filen",
+          all(n for n, _, _ in rows) and first == _file_times(arena_items, "08:30", ARENA_GAP)["Arena hold 1"],
+          (len(rows), first))
+    context.close()
+
+
+def own_files_test(browser, url, mode):
+    """Kør også med egne, rigtige programfiler, hvis REAL_FILES_DIR peger på en
+    mappe med dem (de ligger ikke i git). Én fil pr. opvisningshal."""
+    folder = os.environ.get("REAL_FILES_DIR")
+    if not folder:
+        return
+    files = sorted(Path(folder).glob("*.xlsx"))
+    context, page, dialogs, errors = _fresh_page(browser, url, mode)
+    _setup_halls(page, [f"Hal {i}" for i in range(1, len(files) + 1)])
+    for i, f in enumerate(files):
+        _choose(page, i, f)
+    _make_plan(page)
+    n = page.evaluate("() => STATE.rows.filter(r => r.needsWarmup).length")
+    check(f"egne filer fra {folder} giver en plan ({n} hold)", n > 0 and not errors, (n, dialogs, errors))
+    context.close()
+
+
 def run(mode):
     tmp = tempfile.mkdtemp()
     xlsx = Path(tmp) / "program.xlsx"
@@ -970,7 +1150,7 @@ def run(mode):
             wait_for(url)
 
         with sync_playwright() as p:
-            browser = p.chromium.launch(channel="msedge")
+            browser = p.chromium.launch(channel=os.environ.get("BROWSER_CHANNEL", "msedge"))
             context = browser.new_context(viewport={"width": 1440, "height": 900}, accept_downloads=True)
             page = context.new_page()
             dialogs, errors = [], []
@@ -994,6 +1174,7 @@ def run(mode):
             check("ingen JavaScript-fejl", not errors, errors)
             if mode == "browser":
                 browser_only(browser, context, page, url, dialogs)
+            real_file_tests(browser, url, tmp, mode)
             browser.close()
     finally:
         for proc in procs:

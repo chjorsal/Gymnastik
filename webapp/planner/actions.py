@@ -322,6 +322,18 @@ def upload(plan: dict, files: List[Tuple[str, bytes]], show_hal: Optional[str] =
             raise ActionError(str(e))
         except Exception as e:
             raise ActionError(f"Kunne ikke læse '{filename}' — er det en gyldig Excel-fil (.xlsx)? ({e})")
+        if not any(r["Type"] == "hold" for r in loaded[-1][0]):
+            raise ActionError(f"Fandt ingen hold i '{filename}'. Står holdenes navne i kolonnen Holdnavn "
+                              "eller Forening, og er rækkerne under overskrifterne udfyldt?")
+
+    # Rester fra en fil, der før blev læst forkert (fx en titel over
+    # overskrifterne): rækker uden navn, type eller kommentar. Består hallen
+    # kun af dem, ryddes den, så de ikke skubber de nye holds tider.
+    existing = _rows_in(plan, hal_name)
+    if existing and all(r.get("Type") == "andet" and not str(r.get("Hold") or "").strip()
+                        and not r.get("Kommentar") for r in existing):
+        ids = {r["id"] for r in existing}
+        plan["raw_rows"] = [r for r in plan["raw_rows"] if r["id"] not in ids]
 
     file_start = next((start for _, start in loaded if start), None)
     hal = _find_show_hal(plan, hal_name)
