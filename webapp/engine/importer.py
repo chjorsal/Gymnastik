@@ -13,7 +13,7 @@ from .values import clean_str, new_id, none_if_missing, parse_clock, to_clock
 
 
 _DAY_NAMES = {"mandag", "tirsdag", "onsdag", "torsdag", "fredag", "lørdag", "søndag"}
-_JUNK_WORDS = {"færdig", "endelig", "final"}
+_JUNK_WORDS = {"færdig", "endelig", "final", "program", "programmet", "tidsplan"}
 
 
 def clean_hal_name(raw: str) -> str:
@@ -45,47 +45,121 @@ class MissingColumns(ValueError):
     holdenes navne. Beskeden kan vises til brugeren, som den er."""
 
 
-_KNOWN_COLUMNS = {"tid", "varighed", "forening", "holdnavn", "kommentar", "antal deltagere", "holdtype", "alder"}
+# Overskrifter, som de kan stå i foreningernes filer, -> navnet her i koden.
+# Nøglen er overskriften med små bogstaver og uden mellemrum, punktum og kolon,
+# så "HOLDNAVN", "Hold navn" og "Holdnavn:" alle bliver til "holdnavn".
+_COLUMN_ALIASES = {
+    "tid": "Tid", "klokkeslæt": "Tid", "kl": "Tid", "starttid": "Tid", "start": "Tid",
+    "varighed": "Varighed", "minutter": "Varighed", "min": "Varighed", "varighedmin": "Varighed",
+    "forening": "Forening", "klub": "Forening",
+    "holdnavn": "Holdnavn", "hold": "Holdnavn",
+    "kommentar": "Kommentar", "kommentarer": "Kommentar", "bemærkning": "Kommentar", "bemærkninger": "Kommentar",
+    "antaldeltagere": "Antal deltagere", "deltagere": "Antal deltagere", "antal": "Antal deltagere",
+    "holdtype": "Holdtype", "type": "Holdtype",
+    "alder": "Alder",
+}
 _HEADER_SEARCH_ROWS = 15
+# En række nederst med summen af programmet er ikke et programpunkt.
+_TOTAL_WORDS = {"i alt", "ialt", "total", "sum", "samlet", "samlet tid"}
+# Et hul mellem to punkter i filens Tid-kolonne bliver til en pause, så
+# tiderne passer med filen. Større spring end dette er nok en tastefejl.
+_MAX_GAP_MIN = 6 * 60
 
 
-def _header_row(content: bytes) -> int:
+def _column_key(value) -> str:
+    return re.sub(r"[\s.:]+", "", clean_str(value).lower())
+
+
+def _canonical(value) -> Optional[str]:
+    return _COLUMN_ALIASES.get(_column_key(value))
+
+
+def _find_header(grid: pd.DataFrame) -> Optional[int]:
     """Rækken med kolonneoverskrifterne. Mange programmer har en titel øverst
-    (fx 'LØRDAG ARENA'), så overskrifterne står først længere nede. Den
-    første række med mindst to kendte overskrifter bruges; findes ingen,
-    bruges første række som før."""
-    top = pd.read_excel(BytesIO(content), header=None, nrows=_HEADER_SEARCH_ROWS)
-    for i, row in top.iterrows():
-        names = {str(v).strip().lower() for v in row if not pd.isna(v)}
-        if len(names & _KNOWN_COLUMNS) >= 2:
-            return int(i)
-    return 0
+    (fx 'LØRDAG ARENA'), så overskrifterne står først længere nede. Det er den
+    første række med mindst to kendte overskrifter, hvoraf én er Holdnavn
+    eller Forening (eller arkets første række, hvis den har en af dem). None,
+    hvis arket ikke har sådan en række."""
+    top = list(grid.head(_HEADER_SEARCH_ROWS).iterrows())
+    found = [(int(i), {_canonical(v) for v in row} - {None}) for i, row in top]
+    for i, names in found:
+        if len(names) >= 2 and names & {"Holdnavn", "Forening"}:
+            return i
+    if found and found[0][1] & {"Holdnavn", "Forening"}:
+        return found[0][0]
+    return None
+
+
+def _program_sheet(filename: str, content: bytes) -> pd.DataFrame:
+    """Arket med programmet, med overskrifterne omdøbt til navnene her i koden.
+    Det første ark med en række overskrifter bruges, så en forside eller et
+    ark med noter foran programmet er i orden."""
+    sheets = pd.read_excel(BytesIO(content), sheet_name=None, header=None)
+    for grid in sheets.values():
+        at = _find_header(grid)
+        if at is None:
+            continue
+        # Står både fx "Hold" og "Holdnavn", vinder det præcise navn; ellers
+        # den første. Ukendte og overskydende kolonner får et navn, der ikke
+        # bruges.
+        headers = list(grid.iloc[at])
+        columns = [f"_kolonne{i}" for i in range(len(headers))]
+        taken = set()
+        for exact in (True, False):
+            for i, value in enumerate(headers):
+                name = _canonical(value)
+                if name and name not in taken and (_column_key(value) == name.lower().replace(" ", "")) == exact:
+                    columns[i] = name
+                    taken.add(name)
+        df = grid.iloc[at + 1:].reset_index(drop=True)
+        df.columns = columns
+        return df
+    raise MissingColumns(
+        f"Fandt ingen kolonne 'Holdnavn' eller 'Forening' i '{filename}'. Filen skal have en række "
+        "med overskrifter som Tid, Varighed, Forening og Holdnavn.")
+
+
+def _minutes(value) -> Optional[int]:
+    """Varighed i hele minutter: 8, 7.5 eller '8 min'. None, hvis der ingen er."""
+    number = pd.to_numeric(value, errors="coerce")
+    if pd.isna(number):
+        found = re.search(r"\d+(?:[.,]\d+)?", clean_str(value))
+        if not found:
+            return None
+        number = float(found.group().replace(",", "."))
+    return max(0, int(round(float(number))))
+
+
+def _is_empty(r) -> bool:
+    return not any(clean_str(r.get(c)) for c in ("Holdnavn", "Forening", "Kommentar", "Varighed", "Tid"))
 
 
 def load_excel_bytes(filename: str, content: bytes, show_hal: str, start_order: int) -> Tuple[List[dict], Optional[str]]:
     """Læser en uploadet Excel-fil og returnerer (rå rækker, forslag til
     hallens startklokkeslæt ud fra første rækkes 'Tid'-kolonne, hvis den
     findes)."""
-    df = pd.read_excel(BytesIO(content), header=_header_row(content))
-    df.columns = [str(c).strip() for c in df.columns]
-    if "Holdnavn" not in df.columns and "Forening" not in df.columns:
-        raise MissingColumns(
-            f"Fandt ingen kolonne 'Holdnavn' eller 'Forening' i '{filename}'. Filen skal have en række "
-            "med overskrifter som Tid, Varighed, Forening og Holdnavn.")
+    df = _program_sheet(filename, content)
 
     rows = []
     suggested_start = None
     order = start_order
+    expected = None   # hvornår næste punkt starter efter filens Tid og Varighed
     for _, r in df.iterrows():
+        if _is_empty(r):
+            continue   # en tom række er ikke et punkt (og må ikke flytte tiderne)
         holdnavn = clean_str(r.get("Holdnavn"))
         forening = clean_str(r.get("Forening"))
         hold = holdnavn if holdnavn else forening
+        hm = to_clock(r.get("Tid"))
+        if hold.lower() in _TOTAL_WORDS and not hm:
+            continue
 
         antal = pd.to_numeric(r.get("Antal deltagere"), errors="coerce")
         antal = 0 if pd.isna(antal) else int(antal)
 
-        varighed = pd.to_numeric(r.get("Varighed"), errors="coerce")
-        varighed = DEFAULT_VARIGHED["hold"] if pd.isna(varighed) else max(0, int(varighed))
+        varighed = _minutes(r.get("Varighed"))
+        if varighed is None:
+            varighed = DEFAULT_VARIGHED["hold"]
 
         holdtype_raw = none_if_missing(r.get("Holdtype"))
         alder_raw = none_if_missing(r.get("Alder"))
@@ -101,10 +175,20 @@ def load_excel_bytes(filename: str, content: bytes, show_hal: str, start_order: 
             # tolke den som et rigtigt holdnavn og gøre den til et "hold".
             hold = TYPE_LABELS[row_type]
 
-        if suggested_start is None:
-            hm = to_clock(r.get("Tid"))
-            if hm:
+        if hm:
+            at = hm[0] * 60 + hm[1]
+            if suggested_start is None:
                 suggested_start = f"{hm[0]:02d}:{hm[1]:02d}"
+            elif expected is not None:
+                gap = (at - expected) % (24 * 60)
+                if 0 < gap <= _MAX_GAP_MIN:
+                    # Filen har et hul her (fx frokost uden en række for sig).
+                    rows.append(new_row(TYPE_LABELS["pause"], "pause", show_hal, gap, order,
+                                        Kommentar="Hul i programmet i Excel-filen"))
+                    order += 1
+            expected = at + varighed
+        elif expected is not None:
+            expected += varighed
 
         rows.append(new_row(
             hold, row_type, show_hal, varighed, order,
